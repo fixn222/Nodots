@@ -317,7 +317,7 @@ class Volume(Panel):
             if apps: self.section('Apps')
             for a in apps: self.bar(('sink-input', str(a['index'])), self.app_icon(a), self.app(a))
             self.rows.show_all()
-        for key, d in [(('sink', out['name']), out)] * bool(out) + [(('source', mic['name']), mic)] * bool(mic) + [(('sink-input', str(a['index'])), a) for a in apps]: self.show_level(key, d)
+        for key, d in ([(('sink', out['name']), out)] if out else []) + ([(('source', mic['name']), mic)] if mic else []) + [(('sink-input', str(a['index'])), a) for a in apps]: self.show_level(key, d)
     def device(self, d): return re.sub(r'\s+(Analog Stereo|Digital Stereo \(.*\))$', '', d.get('description') or d['name'])
     def app(self, a): p = a.get('properties') or {}; return p.get('application.name') or p.get('media.name') or 'Unknown app'
     def app_icon(self, a):
