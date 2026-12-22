@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Nodots
+Comment=Tiling desktop with Omarchy shortcuts
+Exec=/usr/local/bin/nodots
+Type=Application
+DesktopNames=sway

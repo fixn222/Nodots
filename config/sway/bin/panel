@@ -1,0 +1,418 @@
+#!/usr/bin/python3
+"""Dropdowns under the top bar.  Usage: panel wifi|bluetooth|volume|notifications
+Escape, a click outside, or opening the same one again closes it. Colours: panel.css"""
+import json, os, re, signal, sys
+import gi
+for n, v in (('Gdk', '3.0'), ('Gtk', '3.0'), ('GtkLayerShell', '0.1')): gi.require_version(n, v)
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell as Layer, Pango
+from motion import Motion, ON
+C = os.path.expanduser('~/.config/sway'); DO = C + '/bin/do'; RUN = os.environ['XDG_RUNTIME_DIR']
+
+def cls(w, *names):
+    for n in names: w.get_style_context().add_class(n)
+    return w
+def icon(name, size=32):
+    if name.startswith('/'):
+        try:
+            from gi.repository import GdkPixbuf
+            return Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(name, size, size, True))
+        except GLib.Error: name = 'tn-notify'
+    i = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.DND); i.set_pixel_size(size); return i
+def label(text, *names, **kw):
+    return cls(Gtk.Label(label=text, xalign=0, ellipsize=kw.pop('ellipsize', Pango.EllipsizeMode.END), **kw), *names)
+def button(text, fn, *names):
+    b = cls(Gtk.Button(label=text, valign=Gtk.Align.CENTER), 'small', *names); b.connect('clicked', lambda _: fn()); return b
+def spawn(*args): Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE)
+
+class Panel(Motion, Gtk.Window):
+    title = ico = ''; width = 380; off_text = ''
+    def __init__(self):
+        super().__init__(name='panel-window')
+        Layer.init_for_window(self); Layer.set_namespace(self, 'sway-panel'); Layer.set_layer(self, Layer.Layer.OVERLAY)
+        for e in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT): Layer.set_anchor(self, e, True)
+        Layer.set_keyboard_mode(self, Layer.KeyboardMode.EXCLUSIVE)   # exclusive zone 0: the bar stays clickable
+        self.set_visual(self.get_screen().get_rgba_visual()); self.set_app_paintable(True)
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, name='panel', halign=Gtk.Align.END, valign=Gtk.Align.START)
+        self.box.set_size_request(self.width, -1); self.add(self.box)
+        head = Gtk.Box(spacing=12, name='head'); head.pack_start(icon(self.ico), False, False, 0)
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER); t.pack_start(label(self.title, 'title'), False, False, 0)
+        self.sub = label('', 'sub'); t.pack_start(self.sub, False, False, 0); head.pack_start(t, True, True, 0)
+        self.switch = Gtk.Switch(valign=Gtk.Align.CENTER); self.switch.connect('notify::active', self.switched); head.pack_end(self.switch, False, False, 0)
+        self.box.pack_start(head, False, False, 0)
+        self.msg = label('', 'msg', wrap=True, ellipsize=Pango.EllipsizeMode.NONE, no_show_all=True); self.msg.set_max_width_chars(40); self.box.pack_start(self.msg, False, False, 0)
+        self.rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, name='rows')
+        sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=460); sc.add(self.rows)
+        self.box.pack_start(sc, True, True, 0)
+        self.foot = Gtk.Box(spacing=8, name='foot', homogeneous=True); self.box.pack_start(self.foot, False, False, 0)
+        self.quiet = False
+        self.connect('key-press-event', lambda _, e: e.keyval == Gdk.KEY_Escape and (self.close_all() or True))
+        self.connect('button-press-event', self.outside); self.connect('destroy', Gtk.main_quit)
+        self.start(); self.animate(self.box, -12); self.show_all()
+    def close_all(self): self.close()
+    def outside(self, _, e):
+        a = self.box.get_allocation(); w = e.window; x, y = e.x_root, e.y_root
+        if not (a.x <= x < a.x + a.width and a.y <= y < a.y + a.height): self.close()
+    def footer(self, text, fn):
+        b = cls(Gtk.Button(label=text), 'foot'); b.connect('clicked', lambda _: fn()); self.foot.pack_start(b, True, True, 0); return b
+    def leave(self, *args): spawn(*args); self.close()
+    def say(self, text):
+        text = re.sub(r'^GDBus\.Error:\S+ ', '', text or '').split('\n')[0]; text = text[:140]; self.msg.set_text(text); self.msg.set_visible(bool(text))
+    def set_switch(self, on, note):
+        self.quiet = True; self.switch.set_active(on); self.quiet = False; self.sub.set_text(note)
+    def switched(self, *_):
+        if not self.quiet: self.toggle(self.switch.get_active())
+    def clear(self):
+        for w in self.rows.get_children(): w.destroy()
+    def section(self, text): self.rows.pack_start(label(text, 'section'), False, False, 0)
+    def empty(self, text): self.rows.pack_start(cls(Gtk.Label(label=text, wrap=True, justify=Gtk.Justification.CENTER), 'empty'), False, False, 0)
+    def row(self, ico, name, sub, fn, *extra, on=False, tail=None):
+        """One entry: a click on it runs fn; extra widgets sit on the right."""
+        line = cls(Gtk.Box(spacing=4), 'row', *(['on'] if on else [])); b = Gtk.Button(relief=Gtk.ReliefStyle.NONE); inner = Gtk.Box(spacing=12)
+        inner.pack_start(icon(ico, 28), False, False, 0); t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        t.pack_start(label(name, 'name'), False, False, 0)
+        if sub: t.pack_start(label(sub, 'sub'), False, False, 0)
+        inner.pack_start(t, True, True, 0)
+        if tail: inner.pack_end(label(tail, 'tail'), False, False, 0)
+        b.add(inner); b.connect('clicked', lambda _: fn()); line.pack_start(b, True, True, 0)
+        for x in extra: line.pack_start(x, False, False, 0)
+        self.rows.pack_start(line, False, False, 0); return line
+
+class Wifi(Panel):
+    title, ico = 'Wi-Fi', 'tn-network'
+    def start(self):
+        gi.require_version('NM', '1.0'); from gi.repository import NM
+        self.NM = NM; self.nm = NM.Client.new(None); self.dev = next((d for d in self.nm.get_devices() if isinstance(d, NM.DeviceWifi)), None)
+        self.asking = self.busy = self.fresh = None; self.timer = 0; self.scanning = False
+        self.footer('Rescan', self.scan); self.footer('Advanced', lambda: self.leave('nm-connection-editor'))
+        self.nm.connect('notify::wireless-enabled', lambda *_: (self.later(), GLib.timeout_add(1500, lambda: self.scan() and False)))
+        if self.dev:
+            for s in ('access-point-added', 'access-point-removed', 'notify::active-access-point'): self.dev.connect(s, lambda *_: self.later())
+            self.dev.connect('state-changed', self.state)
+        self.fill(); self.scan()
+    def scan(self):
+        if not self.dev or not self.nm.wireless_get_enabled(): return
+        def done(d, r):
+            try: d.request_scan_finish(r)
+            except GLib.Error: pass     # "too soon after the last scan" is harmless
+            GLib.timeout_add(4000, self.scanned)
+        self.scanning = True; self.note(); self.dev.request_scan_async(None, done)
+    def scanned(self): self.scanning = False; self.note(); self.later(); return False
+    def later(self):   # many signals arrive together, and typing a password must not be interrupted
+        if not self.timer: self.timer = GLib.timeout_add(250, self.now)
+    def now(self): self.timer = 0; self.asking or self.fill(); return False
+    def ssid(self, ap): return self.NM.utils_ssid_to_utf8(ap.get_ssid().get_data()) if ap and ap.get_ssid() else ''
+    def note(self):
+        on = self.nm.wireless_get_enabled(); cur = self.ssid(self.dev.get_active_access_point()) if self.dev else ''
+        self.set_switch(on, 'No Wi-Fi hardware' if not self.dev else 'Off' if not on else 'Connecting to ' + self.busy if self.busy else
+                        ('Connected to ' + cur if cur else 'Not connected') + ('  ·  scanning' if self.scanning else ''))
+    def toggle(self, on): self.say(''); self.nm.dbus_set_property(self.NM.DBUS_PATH, self.NM.DBUS_INTERFACE, 'WirelessEnabled', GLib.Variant('b', on), -1, None, lambda *_: self.later())
+    def fill(self):
+        self.clear(); self.note()
+        if not self.dev: self.empty('No Wi-Fi hardware found'); return
+        if not self.nm.wireless_get_enabled(): self.empty('Wi-Fi is off'); self.rows.show_all(); return
+        active = self.dev.get_active_access_point(); best = {}
+        for ap in self.dev.get_access_points():
+            n = self.ssid(ap)
+            if n and (n not in best or ap.get_strength() > best[n].get_strength()): best[n] = ap
+        # Matched by name here: libnm's filter_connections() frees memory that is still in use when called from Python.
+        cur = self.ssid(active); saved = {n: [] for n in best}
+        for c in self.nm.get_connections():
+            w = c.get_setting_wireless(); n = self.ssid(w)
+            if n in saved and w.get_mode() in (None, 'infrastructure'): saved[n].append(c)
+        rank = lambda n: (n != cur, not saved[n], -best[n].get_strength(), n.lower())
+        shown = None
+        for n in sorted(best, key=rank):
+            ap = best[n]; part = 'Connected' if n == cur else 'Saved' if saved[n] else 'Available'
+            if part != shown: self.section(part); shown = part
+            locked = bool(ap.get_flags() & getattr(self.NM, '80211ApFlags').PRIVACY or ap.get_rsn_flags() or ap.get_wpa_flags())
+            pct = ap.get_strength(); bars = '\U000f0928' if pct > 75 else '\U000f0925' if pct > 50 else '\U000f0922' if pct > 25 else '\U000f091f'
+            extra = [button('Disconnect', self.disconnect_now)] if n == cur else [button('Forget', lambda c=saved[n]: self.forget(c), 'quiet')] if saved[n] else []
+            line = self.row('tn-network-on' if n == cur else 'tn-network', n, 'Connecting…' if n == self.busy else 'Secured' if locked else 'Open',
+                            lambda n=n, ap=ap, l=locked: self.pick(n, ap, saved[n], l), *extra, on=n == cur, tail=f'{pct}% {bars}')
+            line.ssid = n
+        if not best: self.empty('Looking for networks…')
+        self.rows.show_all()
+    def pick(self, n, ap, conns, locked):
+        self.say('')
+        if self.dev.get_active_access_point() and n == self.ssid(self.dev.get_active_access_point()): return
+        if conns:
+            def done(c, r):
+                try: c.activate_connection_finish(r)
+                except GLib.Error as e: self.failed(e.message)
+            self.busy, self.fresh = n, None; self.nm.activate_connection_async(conns[0], self.dev, ap.get_path(), None, done); self.fill(); return
+        if (ap.get_rsn_flags() | ap.get_wpa_flags()) & getattr(self.NM, '80211ApSecurityFlags').KEY_MGMT_802_1X:
+            self.say('This network needs a company or school login. Set it up under Advanced.'); return
+        if locked: self.ask(n, ap)
+        else: self.join(n, ap, None)
+    def ask(self, n, ap):
+        self.asking = None; self.fill(); self.asking = n
+        e = Gtk.Entry(visibility=False, placeholder_text='Password', input_purpose=Gtk.InputPurpose.PASSWORD, hexpand=True)
+        e.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, 'view-reveal-symbolic'); e.connect('icon-press', lambda *_: e.set_visibility(not e.get_visibility()))
+        def go():
+            if len(e.get_text()) < 5: self.say('That password is too short.'); return
+            pw = e.get_text(); self.asking = None; self.join(n, ap, pw)
+        def stop(): self.asking = None; self.fill()
+        e.connect('activate', lambda _: go()); box = cls(Gtk.Box(spacing=6), 'ask'); box.pack_start(e, True, True, 0)
+        box.pack_start(button('Join', go, 'main'), False, False, 0); box.pack_start(button('Cancel', stop, 'quiet'), False, False, 0)
+        kids = self.rows.get_children(); at = next(i for i, w in enumerate(kids) if getattr(w, 'ssid', None) == n)
+        self.rows.pack_start(box, False, False, 0); self.rows.reorder_child(box, at + 1); box.show_all(); e.grab_focus()
+    def join(self, n, ap, pw):
+        NM = self.NM; conn = NM.SimpleConnection.new()
+        if pw: s = NM.SettingWirelessSecurity.new(); s.set_property('psk', pw); conn.add_setting(s)
+        def done(c, r):
+            try: self.fresh = c.add_and_activate_connection_finish(r).get_connection()
+            except GLib.Error as e: self.failed(e.message)
+        self.busy = n; self.nm.add_and_activate_connection_async(conn, self.dev, ap.get_path(), None, done); self.fill()
+    def state(self, dev, new, old, reason):
+        S = self.NM.DeviceState
+        if self.busy and new == S.ACTIVATED: self.busy = self.fresh = None; self.say('')
+        elif self.busy and new == S.FAILED: self.failed('')
+        self.later()
+    def failed(self, why):
+        n, self.busy = self.busy, None
+        if self.fresh: self.fresh.delete_async(None, None); self.fresh = None; why = why or 'Check the password and try again.'
+        self.say(f'Could not connect to {n}. {why}'.strip()); self.later()
+    def disconnect_now(self): self.dev.disconnect_async(None, lambda d, r: self.later())
+    def forget(self, conns):
+        for c in conns: c.delete_async(None, lambda *_: self.later())
+
+class Bluetooth(Panel):
+    title, ico = 'Bluetooth', 'tn-bluetooth'
+    KINDS = {'audio': 'Audio', 'input-keyboard': 'Keyboard', 'input-mouse': 'Mouse', 'input-gaming': 'Controller', 'phone': 'Phone', 'computer': 'Computer'}
+    AGENT = '''<node><interface name="org.bluez.Agent1"><method name="Release"/><method name="Cancel"/>
+      <method name="RequestPinCode"><arg type="o" direction="in"/><arg type="s" direction="out"/></method>
+      <method name="DisplayPinCode"><arg type="o" direction="in"/><arg type="s" direction="in"/></method>
+      <method name="RequestPasskey"><arg type="o" direction="in"/><arg type="u" direction="out"/></method>
+      <method name="DisplayPasskey"><arg type="o" direction="in"/><arg type="u" direction="in"/><arg type="q" direction="in"/></method>
+      <method name="RequestConfirmation"><arg type="o" direction="in"/><arg type="u" direction="in"/></method>
+      <method name="RequestAuthorization"><arg type="o" direction="in"/></method>
+      <method name="AuthorizeService"><arg type="o" direction="in"/><arg type="s" direction="in"/></method></interface></node>'''
+    def start(self):
+        self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM); self.busy = {}; self.timer = 0; self.finding = False; self.question = None
+        self.om = Gio.DBusObjectManagerClient.new_sync(self.bus, Gio.DBusObjectManagerClientFlags.DO_NOT_AUTO_START, 'org.bluez', '/', None, None, None)
+        for s in ('object-added', 'object-removed', 'interface-proxy-properties-changed'): self.om.connect(s, lambda *_: self.later())
+        node = Gio.DBusNodeInfo.new_for_xml(self.AGENT); self.bus.register_object('/panel/agent', node.interfaces[0], self.agent, None, None)
+        self.call('/org/bluez', 'org.bluez.AgentManager1', 'RegisterAgent', GLib.Variant('(os)', ('/panel/agent', 'DisplayYesNo')),
+                  lambda _: self.call('/org/bluez', 'org.bluez.AgentManager1', 'RequestDefaultAgent', GLib.Variant('(o)', ('/panel/agent',))))
+        self.footer('Find new devices', self.find); self.footer('Volume', lambda: self.leave(DO, 'panel', 'volume')); self.fill()
+    def call(self, path, iface, method, args=None, ok=None, bad=None, timeout=60000):
+        def done(b, r):
+            try: v = b.call_finish(r)
+            except GLib.Error as e: return bad and bad(re.sub(r'^GDBus\.Error:\S+ ', '', e.message))
+            if ok: ok(v)
+        self.bus.call('org.bluez', path, iface, method, args, None, Gio.DBusCallFlags.NONE, timeout, None, done)
+    def put(self, path, iface, prop, value, bad=None): self.call(path, 'org.freedesktop.DBus.Properties', 'Set', GLib.Variant('(ssv)', (iface, prop, value)), bad=bad)
+    def get(self, path, iface, prop, default=None):
+        p = self.om.get_interface(path, iface); v = p and p.get_cached_property(prop); return v.unpack() if v is not None else default
+    def later(self):
+        if not self.timer: self.timer = GLib.timeout_add(250, self.now)
+    def now(self): self.timer = 0; self.fill(); return False
+    @property
+    def adapter(self): return next((o.get_object_path() for o in self.om.get_objects() if o.get_interface('org.bluez.Adapter1')), None)
+    def toggle(self, on): self.say(''); self.adapter and self.put(self.adapter, 'org.bluez.Adapter1', 'Powered', GLib.Variant('b', on), self.off_error)
+    def off_error(self, why): self.say('Bluetooth could not be switched: ' + why); self.later()
+    def find(self):
+        if not self.adapter or not self.get(self.adapter, 'org.bluez.Adapter1', 'Powered'): self.say('Turn Bluetooth on first.'); return
+        self.finding = True; self.say(''); self.call(self.adapter, 'org.bluez.Adapter1', 'StartDiscovery', bad=lambda e: self.say(e)); self.fill()   # stops by itself when this window closes
+    def fill(self):
+        self.clear(); a = self.adapter
+        if not a: self.set_switch(False, 'No Bluetooth hardware'); self.switch.set_sensitive(False); self.empty('No Bluetooth hardware found'); self.rows.show_all(); return
+        on = self.get(a, 'org.bluez.Adapter1', 'Powered', False); D = 'org.bluez.Device1'; devs = []
+        for o in self.om.get_objects():
+            p = o.get_object_path()
+            if o.get_interface(D) and p.startswith(a): devs.append({'path': p, **{k: self.get(p, D, k) for k in ('Name', 'Alias', 'Paired', 'Connected', 'Icon', 'RSSI')}, 'bat': self.get(p, 'org.bluez.Battery1', 'Percentage')})
+        n = sum(bool(d['Connected']) for d in devs); self.set_switch(on, 'Off' if not on else f'{n} connected' if n else 'Searching…' if self.finding else 'On')
+        if not on: self.finding = False; self.empty('Bluetooth is off'); self.rows.show_all(); return
+        mine = sorted((d for d in devs if d['Paired']), key=lambda d: (not d['Connected'], d['Alias'] or '')); new = sorted((d for d in devs if not d['Paired'] and d['Name'] and d['RSSI'] is not None), key=lambda d: -d['RSSI'])
+        if self.question: self.rows.pack_start(self.question_box(), False, False, 0)
+        if mine: self.section('My devices')
+        for d in mine:
+            state = self.busy.get(d['path']) or ('Connected' if d['Connected'] else 'Not connected')
+            self.row('tn-bluetooth-on' if d['Connected'] else 'tn-bluetooth', d['Alias'], self.kind(d) + state, lambda d=d: self.link(d), button('Forget', lambda d=d: self.call(a, 'org.bluez.Adapter1', 'RemoveDevice', GLib.Variant('(o)', (d['path'],))), 'quiet'),
+                     on=d['Connected'], tail=f"{d['bat']}%" if d['bat'] is not None else None)
+        if self.finding: self.section('Nearby')
+        if self.finding:
+            for d in new: self.row('tn-bluetooth', d['Alias'], self.kind(d) + self.busy.get(d['path'], 'Click to pair'), lambda d=d: self.pair(d))
+            if not new: self.empty('Searching… put the device in pairing mode')
+        elif not mine: self.empty('No paired devices yet.\nUse "Find new devices" to add one.')
+        self.rows.show_all()
+    def kind(self, d): return next((v + '  ·  ' for k, v in self.KINDS.items() if (d['Icon'] or '').startswith(k)), '')
+    def work(self, d, text, method, ok=None):
+        p = d['path']; self.busy[p] = text; self.say('')
+        def end(why=None):
+            self.busy.pop(p, None); self.question = None
+            if why: self.say(f"{d['Alias']}: {why}")
+            elif ok: ok()
+            self.later()
+        self.call(p, 'org.bluez.Device1', method, ok=lambda _: end(), bad=lambda e: end(re.sub(r'^GDBus\.Error:\S+ ', '', e))); self.fill()
+    def link(self, d): self.work(d, 'Disconnecting…', 'Disconnect') if d['Connected'] else self.work(d, 'Connecting…', 'Connect')
+    def pair(self, d):
+        def ok(): self.put(d['path'], 'org.bluez.Device1', 'Trusted', GLib.Variant('b', True)); self.work(d, 'Connecting…', 'Connect')
+        self.work(d, 'Pairing…', 'Pair', ok)
+    def agent(self, conn, sender, path, iface, method, args, inv):
+        args = args.unpack(); name = self.get(args[0], 'org.bluez.Device1', 'Alias', 'The device') if args else ''
+        if method in ('DisplayPasskey', 'DisplayPinCode'):
+            code = f'{args[1]:06d}' if method == 'DisplayPasskey' else args[1]; self.question = (f'Type {code} on {name}, then press Enter there.', None); inv.return_value(None)
+        elif method == 'RequestConfirmation': self.question = (f'Does {name} show {args[1]:06d}?', inv)
+        elif method == 'RequestAuthorization': self.question = (f'Allow {name} to pair?', inv)
+        elif method == 'AuthorizeService':
+            if self.get(args[0], 'org.bluez.Device1', 'Paired'): inv.return_value(None)
+            else: inv.return_dbus_error('org.bluez.Error.Rejected', 'not paired')
+        elif method == 'RequestPinCode': self.question = (f'Type 0000 on {name} if it asks for a code.', None); inv.return_value(GLib.Variant('(s)', ('0000',)))
+        elif method in ('Cancel', 'Release'): self.question = None; inv.return_value(None)
+        else: inv.return_dbus_error('org.bluez.Error.Rejected', 'not supported')
+        self.later()
+    def question_box(self):
+        text, inv = self.question; box = cls(Gtk.Box(spacing=6), 'ask'); box.pack_start(label(text, wrap=True, ellipsize=Pango.EllipsizeMode.NONE, max_width_chars=28), True, True, 0)
+        def answer(yes):
+            self.question = None
+            if yes: inv.return_value(None)
+            else: inv.return_dbus_error('org.bluez.Error.Rejected', 'declined')
+            self.later()
+        if inv: box.pack_start(button('Yes', lambda: answer(True), 'main'), False, False, 0); box.pack_start(button('No', lambda: answer(False), 'quiet'), False, False, 0)
+        return box
+
+class Volume(Panel):
+    title, ico = 'Volume', 'tn-audio'
+    ENV = {**os.environ, 'LC_ALL': 'C.UTF-8'}
+    def start(self):
+        self.shape = None; self.bars = {}; self.wait = {}; self.timer = 0; self.quiet_bars = False
+        self.footer('Advanced', lambda: self.leave('pavucontrol')); self.fill()
+        run = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+        self.events = run.spawnv(['setpriv', '--pdeathsig', 'TERM', 'pactl', 'subscribe'])   # ends together with this window
+        self.lines = Gio.DataInputStream.new(self.events.get_stdout_pipe()); self.listen()
+    def listen(self):
+        def got(st, r):
+            try: line = st.read_line_finish_utf8(r)[0]
+            except GLib.Error: return
+            if line is None: return
+            if ' client ' not in line and not self.timer: self.timer = GLib.timeout_add(80, self.now)
+            self.listen()
+        self.lines.read_line_async(0, None, got)
+    def now(self): self.timer = 0; self.fill(); return False
+    def pactl(self, *a):
+        import subprocess
+        try: return json.loads(subprocess.run(['pactl', '-f', 'json', *a], capture_output=True, timeout=3, env=self.ENV).stdout)
+        except (ValueError, OSError, subprocess.TimeoutExpired): return None
+    def toggle(self, on): spawn('pactl', 'set-sink-mute', '@DEFAULT_SINK@', '0' if on else '1')
+    def fill(self):
+        info = self.pactl('info')
+        if not info: self.shape = None; self.bars = {}; self.clear(); self.set_switch(False, 'Not available'); self.empty('The sound service is not running'); self.rows.show_all(); return
+        sinks = self.pactl('list', 'sinks') or []; apps = self.pactl('list', 'sink-inputs') or []
+        mics = [s for s in self.pactl('list', 'sources') or [] if (s.get('properties') or {}).get('device.class') != 'monitor' and not s['name'].endswith('.monitor')]
+        out = next((s for s in sinks if s['name'] == info['default_sink_name']), None); mic = next((s for s in mics if s['name'] == info['default_source_name']), None)
+        self.set_switch(bool(out) and not out['mute'], 'No output device' if not out else 'Muted' if out['mute'] else self.device(out))
+        self.switch.set_sensitive(bool(out)); self.switch.set_tooltip_text('Sound on or off')
+        shape = (info['default_sink_name'], info['default_source_name'], [s['name'] for s in sinks], [s['name'] for s in mics], [(a['index'], self.app(a)) for a in apps])
+        if shape != self.shape:   # only rebuild when something came or went, so a slider is never replaced while you drag it
+            self.shape = shape; self.clear(); self.bars = {}
+            self.section('Output')
+            if out: self.bar(('sink', out['name']), 'tn-audio')
+            else: self.empty('No output device found')
+            if len(sinks) > 1: self.devices(sinks, out, 'sink')
+            if mics:
+                self.section('Microphone')
+                if mic: self.bar(('source', mic['name']), 'tn-mic')
+                if len(mics) > 1: self.devices(mics, mic, 'source')
+            if apps: self.section('Apps')
+            for a in apps: self.bar(('sink-input', str(a['index'])), self.app_icon(a), self.app(a))
+            self.rows.show_all()
+        for key, d in [(('sink', out['name']), out)] * bool(out) + [(('source', mic['name']), mic)] * bool(mic) + [(('sink-input', str(a['index'])), a) for a in apps]: self.show_level(key, d)
+    def device(self, d): return re.sub(r'\s+(Analog Stereo|Digital Stereo \(.*\))$', '', d.get('description') or d['name'])
+    def app(self, a): p = a.get('properties') or {}; return p.get('application.name') or p.get('media.name') or 'Unknown app'
+    def app_icon(self, a):
+        p = a.get('properties') or {}; theme = Gtk.IconTheme.get_default()
+        return next((n for n in (p.get('application.icon_name'), p.get('application.process.binary'), (p.get('application.name') or '').lower().replace(' ', '-')) if n and theme.has_icon(n)), 'tn-media')
+    def devices(self, items, cur, what):
+        for d in items:
+            ico = 'tn-mic' if what == 'source' else 'tn-headphones' if re.search('head|bluez|ear', (d['name'] + (d.get('description') or '')).lower()) else 'tn-speaker'
+            self.row(ico + ('-on' if d is cur else ''), self.device(d), 'In use' if d is cur else None, lambda n=d['name']: spawn('pactl', f'set-default-{what}', n), on=d is cur)
+    def bar(self, key, ico, name=None):
+        box = cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), 'level'); line = Gtk.Box(spacing=8)
+        if name: box.pack_start(label(name, 'name'), False, False, 0)
+        b = cls(Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text='Mute or unmute'), 'mute'); pic = icon(ico, 26); b.add(pic)
+        b.connect('clicked', lambda _: spawn('pactl', f'set-{key[0]}-mute', key[1], 'toggle'))
+        sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5); sc.set_draw_value(False); pct = label('', 'pct', width_chars=4); pct.set_xalign(1)
+        sc.connect('value-changed', lambda s: self.moved(key, s))
+        line.pack_start(b, False, False, 0); line.pack_start(sc, True, True, 0); line.pack_start(pct, False, False, 0); box.pack_start(line, False, False, 0)
+        self.rows.pack_start(box, False, False, 0); self.bars[key] = (box, pic, sc, pct, ico)
+    def show_level(self, key, d):
+        if key not in self.bars: return
+        box, pic, sc, pct, ico = self.bars[key]; v = max((int(c['value_percent'].rstrip('% ')) for c in (d.get('volume') or {}).values()), default=0); mute = d['mute']
+        off = {'tn-audio': 'tn-audio-off', 'tn-mic': 'tn-mic-off'}.get(ico, ico); pic.set_from_icon_name(off if mute else ico, Gtk.IconSize.DND); pic.set_pixel_size(26)
+        (box.get_style_context().add_class if mute else box.get_style_context().remove_class)('muted')
+        if key not in self.wait:   # do not pull the handle back while it is being moved
+            self.quiet_bars = True; sc.set_range(0, max(100, v)); sc.set_value(v); self.quiet_bars = False; pct.set_text(f'{v}%')
+    def moved(self, key, sc):
+        if self.quiet_bars: return
+        self.bars[key][3].set_text(f'{round(sc.get_value())}%')
+        if key not in self.wait: self.wait[key] = True; GLib.timeout_add(50, self.send, key, sc)
+    def send(self, key, sc):
+        spawn('pactl', f'set-{key[0]}-volume', key[1], f'{round(sc.get_value())}%'); GLib.timeout_add(200, lambda: self.wait.pop(key, None) and self.fill() or False); return False
+
+class Notifications(Panel):
+    title, ico, width = 'Notifications', 'tn-notify', 420
+    def start(self):
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION); self.last = None
+        # Mako cannot forget its history, so remember what was cleared (until Mako restarts).
+        try: owner = self.bus.call_sync('org.freedesktop.DBus', '/', 'org.freedesktop.DBus', 'GetNameOwner', GLib.Variant('(s)', ('org.freedesktop.Notifications',)), None, 0, 1000, None).unpack()[0]
+        except GLib.Error: owner = ''
+        self.owner = owner; self.store = RUN + '/sway-notifications-cleared'
+        try: d = json.load(open(self.store)); self.gone = set(d['ids']) if d['owner'] == owner else set()
+        except (OSError, ValueError, KeyError): self.gone = set()
+        self.footer('Clear all', self.clear_all); self.fill(); GLib.timeout_add(1500, lambda: self.fill() or True)
+    def mako(self, method, args=None):
+        try: r = self.bus.call_sync('org.freedesktop.Notifications', '/fr/emersion/Mako', 'fr.emersion.Mako', method, args, None, 0, 1000, None).unpack(); return r[0] if r else []
+        except GLib.Error: return []
+    def toggle(self, on): self.leave_note(on)
+    def leave_note(self, on):
+        modes = [m for m in self.mako('ListModes') if m != 'do-not-disturb'] + (['do-not-disturb'] if on else [])
+        self.mako('SetModes', GLib.Variant('(as)', (modes,))); spawn('pkill', '-RTMIN+8', '-u', str(os.getuid()), '-x', 'waybar'); self.last = None; self.fill()
+    def fill(self):
+        live = self.mako('ListNotifications'); old = [n for n in self.mako('ListHistory') if n['id'] not in self.gone]; dnd = 'do-not-disturb' in self.mako('ListModes')
+        now = (dnd, [n['id'] for n in live], [n['id'] for n in old])
+        if now == self.last: return
+        self.last = now; self.clear(); total = len(live) + len(old)
+        self.set_switch(dnd, 'Silenced' if dnd else f'{total} in the list' if total else 'Nothing new'); self.switch.set_tooltip_text('Do not disturb')
+        for part, items in (('New', live), ('Earlier', old)):
+            if items: self.section(part)
+            for n in sorted(items, key=lambda n: -n['id']): self.card(n, part == 'New')
+        if not total: self.empty('You are all caught up')
+        self.rows.show_all()
+    def card(self, n, live):
+        text = GLib.markup_escape_text; body = re.sub(r'<[^>]+>', '', n.get('body', '')).strip()
+        for a, b in (('&lt;', '<'), ('&gt;', '>'), ('&quot;', '"'), ('&#39;', "'"), ('&apos;', "'"), ('&amp;', '&')): body = body.replace(a, b)
+        line = cls(Gtk.Box(spacing=4), 'row', 'card', *(['urgent'] if n.get('urgency') in (2, 'critical') else [])); b = Gtk.Button(relief=Gtk.ReliefStyle.NONE); inner = Gtk.Box(spacing=12)
+        i = icon(n.get('app-icon') or n.get('desktop-entry') or 'tn-notify', 32); i.set_valign(Gtk.Align.START); inner.pack_start(i, False, False, 0)
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        app = n.get('app-name', '')
+        if app and app != 'sway': t.pack_start(label(app, 'sub'), False, False, 0)
+        t.pack_start(label(n.get('summary', ''), 'name'), False, False, 0)
+        if body: t.pack_start(label(body, 'body', wrap=True, lines=3, max_width_chars=36, wrap_mode=Pango.WrapMode.WORD_CHAR), False, False, 0)
+        inner.pack_start(t, True, True, 0); b.add(inner); b.connect('clicked', lambda _: self.open(n, live)); line.pack_start(b, True, True, 0)
+        line.pack_start(button('\U000f0156', lambda: self.drop([n], [n] if live else []), 'quiet'), False, False, 0); self.rows.pack_start(line, False, False, 0)
+    def open(self, n, live):
+        if live and 'default' in n.get('actions', {}): self.mako('InvokeAction', GLib.Variant('(us)', (n['id'], 'default'))); self.close()
+    def drop(self, items, live):
+        self.gone |= {n['id'] for n in items}
+        for n in live: self.mako_dismiss(n['id'])
+        json.dump({'owner': self.owner, 'ids': sorted(self.gone)}, open(self.store, 'w')); self.last = None; self.fill()
+    def mako_dismiss(self, i): Gio.Subprocess.new(['makoctl', 'dismiss', '-n', str(i)], Gio.SubprocessFlags.STDERR_SILENCE).wait(None)
+    def clear_all(self): live = self.mako('ListNotifications'); self.drop(live + self.mako('ListHistory'), live)
+
+KINDS = {'wifi': Wifi, 'bluetooth': Bluetooth, 'volume': Volume, 'notifications': Notifications}
+if len(sys.argv) != 2 or sys.argv[1] not in KINDS: sys.exit(__doc__)
+# Only one dropdown at a time; asking for the open one closes it.
+kind, pidfile = sys.argv[1], RUN + '/sway-panel'
+try:
+    pid, open_kind = open(pidfile).read().split()
+    if b'bin/panel' in open(f'/proc/{pid}/cmdline', 'rb').read():
+        os.kill(int(pid), signal.SIGTERM)
+        if open_kind == kind: sys.exit()
+except (OSError, ValueError): pass
+open(pidfile, 'w').write(f'{os.getpid()} {kind}')
+s = Gtk.Settings.get_default(); s.set_property('gtk-icon-theme-name', 'TokyoNight-Sway'); s.set_property('gtk-enable-animations', ON)
+css = Gtk.CssProvider(); css.load_from_path(C + '/panel.css')
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+GLib.set_prgname('sway-panel'); KINDS[kind](); Gtk.main()
+os._exit(0)   # libnm can crash while Python shuts down

@@ -1,0 +1,38 @@
+#!/usr/bin/python3
+"""Fade new windows in. Sway has no animations, so this steps their opacity for a moment."""
+import signal, sys, threading, time
+import i3ipc
+TIME = .16
+events, sway = i3ipc.Connection(), i3ipc.Connection()
+fades, lock, wake = {}, threading.Lock(), threading.Event()
+
+def finish(ids):   # Super+Backspace marks its see-through windows
+    marks = {c.id: c.marks for c in sway.get_tree().descendants()}
+    sway.command('; '.join(f'[con_id={i}] opacity {.9 if f"clear{i}" in marks[i] else 1}' for i in ids if i in marks) or 'nop')
+def new(_, e):
+    with lock: sway.command(f'[con_id={e.container.id}] opacity 0'); fades[e.container.id] = time.monotonic()
+    wake.set()
+def run():
+    while wake.wait():
+        with lock:
+            now = time.monotonic(); steps = {i: (now - t) / TIME for i, t in fades.items()}
+            done = [i for i, x in steps.items() if x >= 1]
+            for i in done: del fades[i]
+            if done: finish(done)
+            if fades: sway.command('; '.join(f'[con_id={i}] opacity {1 - (1 - x) ** 3:.3f}' for i, x in steps.items() if x < 1))
+            else: wake.clear()
+        time.sleep(1 / 60)
+def stop(*_): raise SystemExit
+
+signal.signal(signal.SIGTERM, stop)
+events.on('window::new', new)
+def listen():
+    try: events.main()
+    finally: signal.raise_signal(signal.SIGTERM)   # Sway is gone
+threading.Thread(target=run, daemon=True).start(); threading.Thread(target=listen, daemon=True).start()
+try:
+    while True: signal.pause()
+finally:           # never leave a window half faded
+    try:
+        with lock: finish(list(fades))
+    except Exception: pass

@@ -1,0 +1,15 @@
+# Launchers left out of the app drawer and the main menu, one .desktop name per line.
+# Delete a line to bring that app back. Nothing is uninstalled.
+debian-uxterm
+debian-xterm
+display-im7.q16
+fish
+foot-server
+footclient
+gnome-system-monitor-kde
+im-config
+org.freedesktop.IBus.Setup
+org.gnome.Tour
+picom
+rofi
+rofi-theme-selector

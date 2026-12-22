@@ -1,0 +1,11 @@
+#!/usr/bin/python3
+"""Split along the longer side of the focused window. Used where the autotiling package does not exist."""
+import i3ipc
+def split(sway, _):
+    w = sway.get_tree().find_focused()
+    if not w or w.type == 'workspace' or w.fullscreen_mode or 'on' in (w.floating or '') or w.parent.layout in ('tabbed', 'stacked'): return
+    want = 'splitv' if w.rect.height > w.rect.width else 'splith'
+    if w.parent.layout != want: sway.command(f'[con_id={w.id}] {want}')
+s = i3ipc.Connection()
+for e in ('window::focus', 'window::new', 'window::move'): s.on(e, split)
+s.main()

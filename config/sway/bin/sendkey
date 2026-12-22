@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -IS
+"""sendkey ctrl|ctrl+shift a|c|v|x : press a shortcut in the focused window.
+
+Speaks the Wayland virtual-keyboard protocol directly with a normal US keymap. wtype
+invents its own key codes, and GTK apps then ignore Ctrl+C and friends."""
+import os, socket, struct, sys, time
+MODS = {'ctrl': 4, 'shift': 1}
+KEYS = {'a': 30, 'c': 46, 'v': 47, 'x': 45}   # evdev codes
+KEYMAP = b'''xkb_keymap {
+ xkb_keycodes { include "evdev+aliases(qwerty)" };
+ xkb_types { include "complete" };
+ xkb_compat { include "complete" };
+ xkb_symbols { include "pc+us+inet(evdev)" };
+};\0'''
+mods, key = sum(MODS[m] for m in sys.argv[1].split('+')), KEYS[sys.argv[2]]
+
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(3)
+s.connect(os.path.join(os.environ['XDG_RUNTIME_DIR'], os.environ.get('WAYLAND_DISPLAY', 'wayland-1')))
+u = lambda *n: struct.pack('=%dI' % len(n), *n)
+def send(obj, op, body=b'', fd=None):
+    msg = u(obj, (8 + len(body)) << 16 | op) + body
+    if fd is None: s.sendall(msg)
+    else: socket.send_fds(s, [msg], [fd])
+def sync(cb):
+    """Wait until the compositor has handled everything; collect the globals it announces."""
+    global buf
+    send(1, 0, u(cb))
+    while True:
+        while len(buf) >= 8:
+            obj, h = struct.unpack('=2I', buf[:8]); size = h >> 16
+            if len(buf) < size: break
+            body, buf = buf[8:size], buf[size:]
+            if obj == 1 and h & 0xffff == 0: sys.exit('sendkey: refused: %r' % body)
+            if obj == 2 and h & 0xffff == 0:
+                name, n = struct.unpack('=2I', body[:8]); found.setdefault(body[8:8 + n - 1].decode(), name)
+            if obj == cb: return
+        d = s.recv(65536)
+        if not d: sys.exit('sendkey: connection closed')
+        buf += d
+buf, found = b'', {}
+send(1, 1, u(2)); sync(3)
+def bind(iface, new):
+    n = iface.encode() + b'\0'
+    send(2, 0, u(found[iface], len(n)) + n + b'\0' * (-len(n) % 4) + u(1, new))
+bind('wl_seat', 4); bind('zwp_virtual_keyboard_manager_v1', 5)
+send(5, 0, u(4, 6))
+fd = os.memfd_create('keymap'); os.write(fd, KEYMAP)
+send(6, 0, u(1, len(KEYMAP)), fd)
+now = lambda: int(time.monotonic() * 1000) & 0xffffffff
+send(6, 2, u(mods, 0, 0, 0)); send(6, 1, u(now(), key, 1)); sync(7); time.sleep(0.02)
+send(6, 1, u(now(), key, 0)); send(6, 2, u(0, 0, 0, 0)); sync(8); time.sleep(0.02)

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Background programs, started once at login. Anything not installed is skipped.
+c=~/.config/sway
+has() { command -v "$1" >/dev/null; }
+vars=(DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP)   # so portals and services find this session
+if [ -d /run/systemd/system ]; then dbus-update-activation-environment --systemd "${vars[@]}"
+else dbus-update-activation-environment "${vars[@]}"; fi
+mako -c $c/mako.conf &
+has swayosd-server && swayosd-server --style $c/swayosd.css >/dev/null 2>&1 &
+if has autotiling; then autotiling >/dev/null 2>&1 & else /usr/bin/python3 $c/bin/autotile >/dev/null 2>&1 & fi
+for agent in lxpolkit /usr/libexec/polkit-gnome-authentication-agent-1 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 \
+    /usr/libexec/polkit-gnome/polkit-gnome-authentication-agent-1 lxqt-policykit-agent /usr/libexec/polkit-mate-authentication-agent-1; do
+    has "$agent" && { "$agent" >/dev/null 2>&1 & break; }
+done
+wl-paste --type text --watch cliphist store &
+wl-paste --type image --watch cliphist store &
+$c/bin/do idle on &
+wait

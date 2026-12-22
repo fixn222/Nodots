@@ -1,0 +1,9 @@
+/* Volume, brightness and message pop-ups */
+window#osd { background: rgba(26,27,38,.80); border: 1px solid rgba(122,162,247,.55); border-radius: 14px; padding: 10px 18px; }
+window#osd #container { margin: 14px; }
+window#osd image { color: #7aa2f7; }
+window#osd label { color: #c0caf5; font-family: "JetBrainsMono Nerd Font"; font-size: 13px; }
+window#osd progressbar { min-height: 8px; border-radius: 999px; background: transparent; border: none; }
+window#osd trough { min-height: inherit; border-radius: inherit; border: none; background: rgba(192,202,245,.15); }
+window#osd progress { min-height: inherit; border-radius: inherit; border: none; background: linear-gradient(to right, #7aa2f7, #bb9af7); }
+window#osd progressbar:disabled, window#osd image:disabled { opacity: .5; }

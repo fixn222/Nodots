@@ -1,0 +1,2 @@
+One list per distro family. A plain name is needed; "?name" is a nice-to-have.
+Names that a repository does not have are skipped and reported. install.sh then checks that the needed programs really exist.

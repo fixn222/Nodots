@@ -1,0 +1,23 @@
+#!/bin/bash
+# agent-run <title> <instructions file>: start the first AI coding tool found, in this folder.
+export PATH="$HOME/.local/bin:$PATH"; command -v fnm >/dev/null && eval "$(fnm env --shell bash)"
+b=$'\e[1;34m'; n=$'\e[0m'
+ask="Read $2 and follow it as your role for this session. Look at the project, then ask me what I want to build or change."
+start() {
+    if command -v claude >/dev/null; then claude "$ask"
+    elif command -v codex >/dev/null; then codex "$ask"
+    elif command -v gemini >/dev/null; then gemini -i "$ask"
+    elif command -v opencode >/dev/null; then opencode --prompt "$ask"
+    else return 1; fi
+}
+have() { command -v claude codex gemini opencode >/dev/null; }
+echo "${b}$1${n}  $PWD  ($2)"; echo
+if ! have; then
+    echo "No AI coding tool is installed for your user yet."
+    echo "Claude Code can be installed now from claude.ai; you then sign in with your own account."; echo
+    read -rp "Install Claude Code? [y/N] " a
+    [[ $a == [yY]* ]] && curl -fsSL https://claude.ai/install.sh | bash
+    hash -r
+fi
+if have; then start; else echo "Nothing installed. The instructions are saved in $2."; fi
+exec fish

@@ -1,0 +1,375 @@
+# Sway in Tokyo Night colours, with Omarchy's keybindings. Start it with a "Nodots" login entry.
+# A "## text" line names the binding below it in the Super+K list.
+set $mod Mod4
+set $alt Mod1
+set $do exec ~/.config/sway/bin/do
+set $web $do web 
+
+# Your own monitor, keyboard and other per-computer settings; the installer never replaces this file.
+include ~/.config/sway/local.conf
+
+### Look (Tokyo Night, see-through). The last two digits of a colour are its opacity.
+font pango:JetBrainsMono Nerd Font 10
+default_border pixel 2
+default_floating_border pixel 2
+gaps inner 10
+gaps outer 4
+focus_follows_mouse yes
+titlebar_padding 10 4
+#                       border  bg      text    indicator child
+client.focused          #7aa2f7dd #7aa2f7dd #1a1b26 #7aa2f7dd #7aa2f7dd
+client.focused_inactive #41486899 #24283bcc #c0caf5 #41486899 #41486899
+client.unfocused        #41486866 #1a1b26aa #a9b1d6 #41486866 #41486866
+client.urgent           #f7768e #f7768e #1a1b26 #f7768e #f7768e
+seat * xcursor_theme Bibata-Modern-Classic 24
+
+### Devices
+input type:keyboard {
+    xkb_layout us
+    repeat_rate 40
+    repeat_delay 250
+    xkb_numlock enabled
+}
+input type:touchpad {
+    tap enabled
+    dwt enabled
+    click_method clickfinger
+    scroll_factor 0.4
+}
+bindgesture swipe:3:left workspace next_on_output
+bindgesture swipe:3:right workspace prev_on_output
+
+### Startup
+# the wallpaper is handled by bin/do
+swaybg_command -
+exec ~/.config/sway/bin/session
+exec_always ~/.config/sway/bin/do bar
+exec_always ~/.config/sway/bin/do fade-windows
+exec_always ~/.config/sway/bin/do wallpaper restore
+
+### Windows that should float
+for_window [app_id="^sway-float$"] floating enable, resize set 900 600, move position center
+for_window [app_id="^sway-console$"] floating enable, resize set 90 ppt 60 ppt, move position center
+for_window [app_id="(?i)^(org.gnome.Calculator|org.gnome.Characters|org.pulseaudio.pavucontrol|pavucontrol|lxpolkit)$"] floating enable
+for_window [title="(?i)^picture.in.picture$"] floating enable, sticky enable
+
+### Apps
+## Terminal
+bindsym $mod+Return $do term
+## Browser
+bindsym $mod+Shift+Return $do browser
+## Browser
+bindsym $mod+Shift+b $do browser
+## Browser (private)
+bindsym $mod+Shift+$alt+b $do browser --private
+## File manager
+bindsym $mod+Shift+f $do files
+## File manager (terminal's folder)
+bindsym $mod+Shift+$alt+f $do files-cwd
+## Editor
+bindsym $mod+Shift+n $do term nvim
+## Tmux
+bindsym $mod+$alt+Return $do term tmux new -A -s main
+## Calculator
+bindsym $mod+Shift+q exec gnome-calculator
+bindsym XF86Calculator exec gnome-calculator
+## Activity (btop)
+bindsym $mod+Shift+t $do term btop
+## Docker
+bindsym $mod+Shift+d $do app lazydocker
+## Obsidian
+bindsym $mod+Shift+o $do app obsidian
+## Passwords
+bindsym $mod+Shift+slash $do app 1password
+## Music
+bindsym $mod+Shift+m $do app spotify https://open.spotify.com
+## Signal
+bindsym $mod+Shift+g $do app signal-desktop
+## Agents (ready-made AI helpers)
+bindsym $mod+$alt+a $do agents
+## ChatGPT
+bindsym $mod+Shift+a $web"https://chatgpt.com"
+## Grok
+bindsym $mod+Shift+$alt+a $web"https://grok.com"
+## Calendar
+bindsym $mod+Shift+c $web"https://app.hey.com/calendar/weeks/"
+## Email
+bindsym $mod+Shift+e $web"https://app.hey.com"
+## New email
+bindsym $mod+Shift+$alt+e $web"https://app.hey.com/messages/new?display=standalone&new_window=true"
+## YouTube
+bindsym $mod+Shift+y $web"https://youtube.com/"
+## WhatsApp
+bindsym $mod+Shift+$alt+g $web"https://web.whatsapp.com/"
+## Google Messages
+bindsym $mod+Shift+Ctrl+g $web"https://messages.google.com/web/conversations"
+## Google Photos
+bindsym $mod+Shift+p $web"https://photos.google.com/"
+## Google Maps
+bindsym $mod+Shift+s $web"https://maps.google.com/"
+## X
+bindsym $mod+Shift+x $web"https://x.com/"
+## X post
+bindsym $mod+Shift+$alt+x $web"https://x.com/compose/post"
+
+### Menus
+## Main menu (type to find any app)
+bindsym $mod+space $do menu
+## Apps
+bindsym $mod+$alt+space $do apps
+## System menu
+bindsym $mod+Escape $do menu system
+bindsym XF86PowerOff $do menu system
+## Keybindings
+bindsym $mod+k $do keys
+## Capture menu
+bindsym $mod+Ctrl+c $do menu capture
+## Toggle menu
+bindsym $mod+Ctrl+o $do menu toggle
+## Hardware menu
+bindsym $mod+Ctrl+h $do menu hardware
+## Emojis
+bindsym $mod+Ctrl+e exec gnome-characters
+## Next background
+bindsym $mod+Ctrl+space $do wallpaper next
+bindsym $mod+Ctrl+w $do wallpaper next
+## Toggle top bar
+bindsym $mod+Shift+space exec pkill -USR1 -u $USER -x waybar
+## Lock system
+bindsym $mod+Ctrl+l $do lock
+
+### Clipboard
+## Universal copy
+bindsym $mod+c $do clip c
+## Universal paste
+bindsym $mod+v $do clip v
+## Universal cut
+bindsym $mod+x $do clip x
+## Select all
+bindsym $mod+a $do clip a
+## Clipboard manager
+bindsym $mod+Ctrl+v $do clipboard
+
+### Notifications
+## Notifications dropdown
+bindsym $mod+Ctrl+comma $do panel notifications
+## Open last notification
+bindsym $mod+comma exec makoctl invoke
+## Dismiss last notification
+bindsym $mod+$alt+comma exec makoctl dismiss
+## Dismiss all notifications
+bindsym $mod+Shift+comma exec makoctl dismiss --all
+## Bring back a dismissed notification
+bindsym $mod+Shift+$alt+comma exec makoctl restore
+## Toggle silencing notifications
+bindsym $mod+Ctrl+$alt+comma $do dnd
+
+### Panels
+## Volume dropdown
+bindsym $mod+Ctrl+a $do panel volume
+## Bluetooth dropdown
+bindsym $mod+Ctrl+b $do panel bluetooth
+## Wi-Fi dropdown
+bindsym $mod+Ctrl+n $do panel wifi
+## Power profile
+bindsym $mod+Ctrl+p $do power
+## Display scaling
+bindsym $mod+Ctrl+d $do scale-menu
+## Show time
+bindsym $mod+Ctrl+$alt+t $do time
+## Show battery remaining
+bindsym $mod+Ctrl+$alt+b $do battery
+## Show weather
+bindsym $mod+Ctrl+$alt+w $do weather
+## Set reminder
+bindsym $mod+Ctrl+r $do remind
+## Show reminders
+bindsym $mod+Ctrl+$alt+r $do reminders
+## Clear reminders
+bindsym $mod+Shift+Ctrl+r $do reminders-clear
+
+### Capture
+## Screenshot (select an area)
+bindsym Print $do shot
+bindsym $mod+Ctrl+$alt+c $do shot
+## Screenshot (whole screen)
+bindsym Shift+Print $do shot full
+## Start or stop screen recording
+bindsym $alt+Print $do record
+bindsym $mod+Shift+Ctrl+$alt+c $do record
+## Color picker
+bindsym $mod+Print $do color
+## Copy text from the screen (OCR)
+bindsym $mod+Ctrl+Print $do ocr
+
+### Windows
+## Close window
+bindsym $mod+w kill
+bindsym $mod+q kill
+## Close all windows
+bindsym Ctrl+$alt+Delete [all] kill
+## Toggle window split
+bindsym $mod+j layout toggle split
+## Toggle floating/tiling
+bindsym $mod+t floating toggle
+## Full screen
+bindsym $mod+f fullscreen toggle
+## Full width (keeps the bar)
+bindsym $mod+$alt+f $do max
+bindsym $mod+Ctrl+f $do max
+## Pop window out (float & pin)
+bindsym $mod+o $do pop
+## Cycle layout
+bindsym $mod+l layout toggle splith splitv tabbed
+## Toggle window transparency
+bindsym $mod+BackSpace $do opacity
+## Toggle window gaps
+bindsym $mod+Shift+BackSpace gaps inner current toggle 10, gaps outer current toggle 4
+## Focus left / right / up / down
+bindsym $mod+Left focus left
+bindsym $mod+Right focus right
+bindsym $mod+Up focus up
+bindsym $mod+Down focus down
+## Move window left / right / up / down
+bindsym $mod+Shift+Left move left
+bindsym $mod+Shift+Right move right
+bindsym $mod+Shift+Up move up
+bindsym $mod+Shift+Down move down
+## Next / previous window
+bindsym $alt+Tab focus next
+bindsym $alt+Shift+Tab focus prev
+## Narrower / wider
+bindsym $mod+minus resize shrink width 100 px
+bindsym $mod+equal resize grow width 100 px
+## Shorter / taller
+bindsym $mod+Shift+minus resize shrink height 100 px
+bindsym $mod+Shift+equal resize grow height 100 px
+## Narrower / wider (a little)
+bindsym $mod+$alt+minus resize shrink width 25 px
+bindsym $mod+$alt+equal resize grow width 25 px
+bindsym $mod+Shift+$alt+minus resize shrink height 25 px
+bindsym $mod+Shift+$alt+equal resize grow height 25 px
+## Narrower / wider (a lot)
+bindsym $mod+Ctrl+minus resize shrink width 300 px
+bindsym $mod+Ctrl+equal resize grow width 300 px
+bindsym $mod+Ctrl+Shift+minus resize shrink height 300 px
+bindsym $mod+Ctrl+Shift+equal resize grow height 300 px
+# Super + left drag moves a window, Super + right drag resizes it
+floating_modifier $mod normal
+tiling_drag enable
+
+### Groups (tabs)
+## Toggle window grouping
+bindsym $mod+g layout toggle tabbed split
+## Move window into group on left / right / top / bottom
+bindsym $mod+$alt+Left move left
+bindsym $mod+$alt+Right move right
+bindsym $mod+$alt+Up move up
+bindsym $mod+$alt+Down move down
+## Next / previous window in group
+bindsym $mod+$alt+Tab focus next sibling
+bindsym $mod+$alt+Shift+Tab focus prev sibling
+bindsym $mod+Ctrl+Right focus next sibling
+bindsym $mod+Ctrl+Left focus prev sibling
+
+### Scratchpad and console
+## Toggle scratchpad
+bindsym $mod+s scratchpad show
+## Move window to scratchpad
+bindsym $mod+$alt+s move scratchpad
+## Minimize window (Super+S brings it back)
+bindsym $mod+m move scratchpad
+## Toggle drop-down console
+bindsym $mod+grave $do console
+
+### Workspaces
+## Workspace 1 / move window there / move it silently
+bindsym $mod+1 workspace number 1
+bindsym $mod+Shift+1 move container to workspace number 1, workspace number 1
+bindsym $mod+Shift+$alt+1 move container to workspace number 1
+## Workspace 2 / move window there / move it silently
+bindsym $mod+2 workspace number 2
+bindsym $mod+Shift+2 move container to workspace number 2, workspace number 2
+bindsym $mod+Shift+$alt+2 move container to workspace number 2
+## Workspace 3 / move window there / move it silently
+bindsym $mod+3 workspace number 3
+bindsym $mod+Shift+3 move container to workspace number 3, workspace number 3
+bindsym $mod+Shift+$alt+3 move container to workspace number 3
+## Workspace 4 / move window there / move it silently
+bindsym $mod+4 workspace number 4
+bindsym $mod+Shift+4 move container to workspace number 4, workspace number 4
+bindsym $mod+Shift+$alt+4 move container to workspace number 4
+## Workspace 5 / move window there / move it silently
+bindsym $mod+5 workspace number 5
+bindsym $mod+Shift+5 move container to workspace number 5, workspace number 5
+bindsym $mod+Shift+$alt+5 move container to workspace number 5
+## Workspace 6 / move window there / move it silently
+bindsym $mod+6 workspace number 6
+bindsym $mod+Shift+6 move container to workspace number 6, workspace number 6
+bindsym $mod+Shift+$alt+6 move container to workspace number 6
+## Workspace 7 / move window there / move it silently
+bindsym $mod+7 workspace number 7
+bindsym $mod+Shift+7 move container to workspace number 7, workspace number 7
+bindsym $mod+Shift+$alt+7 move container to workspace number 7
+## Workspace 8 / move window there / move it silently
+bindsym $mod+8 workspace number 8
+bindsym $mod+Shift+8 move container to workspace number 8, workspace number 8
+bindsym $mod+Shift+$alt+8 move container to workspace number 8
+## Workspace 9 / move window there / move it silently
+bindsym $mod+9 workspace number 9
+bindsym $mod+Shift+9 move container to workspace number 9, workspace number 9
+bindsym $mod+Shift+$alt+9 move container to workspace number 9
+## Workspace 10 / move window there / move it silently
+bindsym $mod+0 workspace number 10
+bindsym $mod+Shift+0 move container to workspace number 10, workspace number 10
+bindsym $mod+Shift+$alt+0 move container to workspace number 10
+## Next / previous workspace
+bindsym $mod+Tab workspace next_on_output
+bindsym $mod+Shift+Tab workspace prev_on_output
+bindsym --whole-window $mod+button5 workspace next_on_output
+bindsym --whole-window $mod+button4 workspace prev_on_output
+## Former workspace
+bindsym $mod+Ctrl+Tab workspace back_and_forth
+
+### Monitors
+## Next / previous monitor
+bindsym Ctrl+$alt+Tab focus output right
+bindsym Ctrl+$alt+Shift+Tab focus output left
+## Move workspace to another monitor
+bindsym $mod+Shift+$alt+Left move workspace to output left
+bindsym $mod+Shift+$alt+Right move workspace to output right
+bindsym $mod+Shift+$alt+Up move workspace to output up
+bindsym $mod+Shift+$alt+Down move workspace to output down
+## Move window to another monitor
+bindsym $mod+Shift+Ctrl+Left move container to output left, focus output left
+bindsym $mod+Shift+Ctrl+Right move container to output right, focus output right
+bindsym $mod+Shift+Ctrl+Up move container to output up, focus output up
+bindsym $mod+Shift+Ctrl+Down move container to output down, focus output down
+## Monitor scaling up / down
+bindsym $mod+slash $do scale up
+bindsym $mod+$alt+slash $do scale down
+## Toggle laptop display
+bindsym $mod+Ctrl+Delete $do laptop toggle
+## Toggle locking on idle
+bindsym $mod+Ctrl+i $do idle toggle
+bindswitch --reload --locked lid:on $do laptop lid-closed
+bindswitch --reload --locked lid:off $do laptop on
+
+### Media keys (also work while locked)
+bindsym --locked XF86AudioRaiseVolume $do osd volume raise
+bindsym --locked XF86AudioLowerVolume $do osd volume lower
+bindsym --locked $alt+XF86AudioRaiseVolume $do osd volume +1
+bindsym --locked $alt+XF86AudioLowerVolume $do osd volume -1
+bindsym --locked XF86AudioMute $do osd volume mute
+bindsym --locked XF86AudioMicMute $do osd mic mute
+bindsym --locked XF86MonBrightnessUp $do osd brightness raise
+bindsym --locked XF86MonBrightnessDown $do osd brightness lower
+bindsym --locked $alt+XF86MonBrightnessUp $do osd brightness +1
+bindsym --locked $alt+XF86MonBrightnessDown $do osd brightness -1
+bindsym --locked Shift+XF86MonBrightnessUp exec brightnessctl -c backlight set 100%
+bindsym --locked Shift+XF86MonBrightnessDown exec brightnessctl -c backlight set 1%
+bindsym --locked XF86KbdLightOnOff $do kbdlight
+bindsym --locked XF86AudioPlay exec playerctl play-pause
+bindsym --locked XF86AudioPause exec playerctl play-pause
+bindsym --locked XF86AudioNext exec playerctl next
+bindsym --locked XF86AudioPrev exec playerctl previous

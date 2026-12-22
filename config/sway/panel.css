@@ -1,0 +1,42 @@
+/* Wi-Fi, Bluetooth and notification dropdowns */
+#panel-window { background: transparent; }
+#panel-window * { font-family: "JetBrainsMono Nerd Font"; font-size: 12px; color: #c0caf5; text-shadow: none; }
+#panel { background: rgba(26,27,38,.95); border: 1px solid rgba(122,162,247,.55); border-radius: 14px; padding: 14px; margin: 4px 9px 0 0; }
+#panel viewport, #panel scrolledwindow, #rows { background: transparent; border: none; }
+#head { padding: 0 2px 8px 2px; border-bottom: 1px solid rgba(122,162,247,.18); }
+#panel .title { font-size: 14px; font-weight: bold; }
+#panel .sub, #panel .tail { color: #8f98c4; font-size: 11px; }
+#panel .section { color: #7dcfff; font-weight: bold; padding: 8px 6px 2px 6px; }
+#panel .name { font-weight: bold; }
+#panel .body { color: #a9b1d6; }
+#panel .empty { color: #8f98c4; padding: 26px 10px; }
+#panel .msg { color: #e0af68; background: rgba(224,175,104,.12); border-radius: 8px; padding: 8px 10px; }
+#panel button { background: transparent; border: 1px solid transparent; border-radius: 10px; box-shadow: none; outline: none; padding: 6px 8px; min-height: 0; }
+#panel .row { border-radius: 10px; }
+#panel .row:hover, #panel .row > button:hover { background: rgba(192,202,245,.07); }
+#panel .row > button:focus { border-color: rgba(122,162,247,.5); }
+#panel .row.on { background: rgba(122,162,247,.18); }
+#panel .row.card { background: rgba(192,202,245,.05); margin-bottom: 2px; }
+#panel .row.urgent { background: rgba(247,118,142,.14); }
+#panel button.small { padding: 4px 10px; margin-right: 6px; background: rgba(122,162,247,.18); }
+#panel button.small:hover { background: rgba(122,162,247,.35); }
+#panel button.main, #panel button.main label { background: #7aa2f7; color: #1a1b26; font-weight: bold; }
+#panel button.quiet { background: transparent; } #panel button.quiet label { color: #8f98c4; }
+#panel button.quiet:hover { background: rgba(247,118,142,.20); } #panel button.quiet:hover label { color: #f7768e; }
+#panel button.foot { background: rgba(41,46,66,.7); padding: 8px; } #panel button.foot:hover { background: rgba(122,162,247,.25); }
+#panel .ask { background: rgba(41,46,66,.6); border-radius: 10px; padding: 8px; }
+#panel entry { background: rgba(15,16,26,.6); border: 1px solid rgba(122,162,247,.3); border-radius: 8px; padding: 6px 10px; box-shadow: none; caret-color: #7aa2f7; }
+#panel entry:focus { border-color: #7aa2f7; }
+#panel switch { background: #3b4261; border: none; border-radius: 99px; } #panel switch:checked { background: #7aa2f7; }
+#panel switch slider { background: #c0caf5; border: none; border-radius: 99px; min-width: 20px; min-height: 20px; } #panel switch:checked slider { background: #1a1b26; }
+scrollbar { background: transparent; border: none; } scrollbar slider { background: rgba(122,162,247,.40); border-radius: 6px; min-width: 5px; border: none; }
+#panel .level { padding: 4px 6px; } #panel .level .name { padding-left: 4px; }
+#panel button.mute { padding: 3px; } #panel button.mute:hover { background: rgba(122,162,247,.2); }
+#panel .pct { color: #8f98c4; } #panel .muted .pct, #panel .muted .name { color: #565f89; }
+#panel scale { padding: 8px 2px; }
+#panel scale trough { background: rgba(192,202,245,.15); border: none; border-radius: 99px; min-height: 6px; }
+#panel scale highlight { background: linear-gradient(to right, #7aa2f7, #bb9af7); border: none; border-radius: 99px; min-height: 6px; }
+#panel .muted scale highlight { background: #414868; }
+#panel scale slider { background: #c0caf5; border: none; box-shadow: none; border-radius: 99px; min-width: 14px; min-height: 14px; margin: -5px; }
+#panel scale:focus slider { background: #7dcfff; }
+#panel button, #panel button label, #panel .row, #panel entry, #panel scale slider { transition: background-color 130ms ease-out, border-color 130ms ease-out, color 130ms ease-out; }

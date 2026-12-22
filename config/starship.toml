@@ -1,0 +1,32 @@
+# Tokyo Night prompt
+format = "$directory$git_branch$git_status$nodejs$python$cmd_duration$line_break$character"
+palette = "tokyonight"
+[palettes.tokyonight]
+blue = "#7aa2f7"
+purple = "#bb9af7"
+cyan = "#7dcfff"
+green = "#9ece6a"
+yellow = "#e0af68"
+red = "#f7768e"
+[directory]
+style = "bold blue"
+truncation_length = 4
+[git_branch]
+symbol = "\uf126 "
+style = "purple"
+[git_status]
+style = "yellow"
+[nodejs]
+symbol = "\ue718 "
+style = "green"
+format = "[$symbol$version ]($style)"
+[python]
+symbol = "\ue73c "
+style = "yellow"
+format = "[$symbol$version ]($style)"
+[cmd_duration]
+style = "cyan"
+format = "[\uf017 $duration]($style)"
+[character]
+success_symbol = "[\u276f](bold blue)"
+error_symbol = "[\u276f](bold red)"

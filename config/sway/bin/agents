@@ -1,0 +1,51 @@
+#!/usr/bin/python3
+"""Agents menu: pick a ready-made agent, pick a project, and start an AI coding tool there.
+The agents are the .md files in ~/.config/sway/agents; add your own file and it appears here."""
+import os, re, shutil, subprocess, sys
+H = os.path.expanduser('~'); C = H + '/.config/sway'; A = C + '/agents'; P = H + '/Projects'; DO = C + '/bin/do'
+def say(*a): subprocess.run(['notify-send', '-a', 'sway', '-i', H + '/.local/share/icons/TokyoNight-Sway/scalable/apps/tn-agents.svg', *a])
+def pick(rows, prompt, hint, lines=None):
+    text = '\n'.join(f'{l}\0icon\x1ftn-{i}' for l, i in rows)
+    r = subprocess.run(['fuzzel', '--config', C + '/fuzzel.ini', '--dmenu', *(['--index'] if rows else []), '--lines', str(min(len(rows), 14)), '--width', '52', '--placeholder', hint, '--prompt', prompt + '  '],
+                       input=text, text=True, stdout=subprocess.PIPE)
+    out = r.stdout.strip()
+    if r.returncode or not out or out == '-1': sys.exit()
+    return int(out) if rows else out
+def ask(prompt, hint): return re.sub(r'[^a-z0-9._-]+', '-', pick([], prompt, hint).lower()).strip('-.')
+
+if subprocess.run(['pkill', '-u', str(os.getuid()), '-x', 'fuzzel']).returncode == 0: sys.exit()
+files = sorted(f for f in os.listdir(A) if f.endswith('.md')); agents = []
+for f in files:
+    t = open(f'{A}/{f}').read(); ico = re.search(r'<!-- icon: ([\w-]+) -->', t); name = re.search(r'^# (.+)', t, re.M)
+    agents.append((name.group(1) if name else f[:-3], ico.group(1) if ico else 'agents'))
+n = pick(agents + [('New agent…', 'add'), ('Edit agents…', 'edit')], 'Agents', 'What should it do?')
+if n == len(files):
+    name = ask('New agent', 'Name, for example game-designer')
+    if not name: sys.exit()
+    f = f'{A}/{name}.md'
+    if not os.path.exists(f): open(f, 'w').write(f'<!-- icon: agents -->\n# {name.replace("-", " ").capitalize()}\n\nYou ...\n\n## Rules\n- \n\n## Checks\n- \n')
+    os.execv(DO, [DO, 'term', 'nvim', f])
+if n > len(files): os.execv(DO, [DO, 'term', 'nvim', A])
+src, title = f'{A}/{files[n]}', agents[n][0]
+
+# Projects: everything in ~/Projects, plus folders in home that hold code
+dirs = [f'{P}/{d}' for d in os.listdir(P)] if os.path.isdir(P) else []
+dirs += [f'{H}/{d}' for d in os.listdir(H) if d[0] != '.' and any(os.path.exists(f'{H}/{d}/{m}') for m in ('.git', 'package.json', 'pyproject.toml'))]
+dirs = sorted((d for d in dirs if os.path.isdir(d)), key=os.path.getmtime, reverse=True)
+k = pick([('New project…', 'add')] + [(d.replace(H, '~', 1), 'project') for d in dirs], title, 'Which project?')
+if k: d = dirs[k - 1]
+else:
+    name = ask('Project name', 'for example my-3d-app')
+    if not name: sys.exit()
+    d = f'{P}/{name}'
+    if not os.path.exists(d): os.makedirs(d); subprocess.run(['git', 'init', '-q', d])
+
+# Give the project its instructions, without ever replacing a file that is already there.
+body = re.sub(r'^<!-- icon: .*-->\n', '', open(src).read()); use = 'AGENTS.md'
+if not os.path.exists(f'{d}/AGENTS.md'): open(f'{d}/AGENTS.md', 'w').write(body)
+elif open(f'{d}/AGENTS.md').read() != body:
+    use = 'agents/' + files[n]; os.makedirs(f'{d}/agents', exist_ok=True)
+    if not os.path.exists(f'{d}/{use}'): open(f'{d}/{use}', 'w').write(body)
+if use == 'AGENTS.md' and not os.path.lexists(f'{d}/CLAUDE.md'): open(f'{d}/CLAUDE.md', 'w').write('@AGENTS.md\n')
+say(f'{title} is ready', f'{d.replace(H, "~", 1)}  ({use})')
+os.execv(DO, [DO, 'term', '-D', d, C + '/bin/agent-run', title, use])

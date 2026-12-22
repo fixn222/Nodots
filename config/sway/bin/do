@@ -1,0 +1,250 @@
+#!/bin/bash
+# Everything the Sway shortcuts do that Sway cannot do by itself.  Usage: do <action> [args]
+c=~/.config/sway; me=$c/bin/do
+state=${XDG_STATE_HOME:-$HOME/.local/state}/sway; mkdir -p "$state"
+pick()  { pkill -u "$UID" -x fuzzel && exit; local t; t=$(mktemp) && cat >"$t"; local n; n=$(grep -ac '' "$t"); [ "$n" -gt 12 ] && n=12
+          fuzzel --config $c/fuzzel.ini --dmenu --lines "$n" "$@" <"$t"; n=$?; rm -f "$t"; return $n; }
+I=~/.local/share/icons/TokyoNight-Sway/scalable/apps/tn-
+say()   { local i=$1; shift; notify-send -a sway -i "$I$i.svg" "$@"; }   # say <icon> <title> [text]
+icon()  { sed "s/\$/\x00icon\x1ftn-$1/"; }                                # give every menu row this icon
+running() { pgrep -u "$UID" -x "$1" >/dev/null; }
+focused() { swaymsg -t get_tree | jq -r ".. | objects | select(.focused==true) | $1"; }
+output()  { swaymsg -t get_outputs | jq -r ".[] | select(.focused) | $1"; }
+
+im=magick; command -v magick >/dev/null || im=convert   # ImageMagick 7 or 6
+
+a=$1; shift
+case $a in
+term)  exec foot -c $c/foot.ini "$@" ;;
+float) exec foot -c $c/foot.ini -a sway-float "$@" ;;
+app) # app <command> [web address to use when it is not installed]
+    if ! command -v "$1" >/dev/null; then
+        [ -n "$2" ] && exec $me web "$2"
+        say info "$1 is not installed"
+    elif [ "$1" = lazydocker ]; then exec $me term lazydocker
+    else exec "$1"; fi ;;
+files-cwd)
+    pid=$(focused .pid); while k=$(pgrep -P "$pid" | tail -1) && [ -n "$k" ]; do pid=$k; done
+    exec $me files "$(readlink "/proc/$pid/cwd" || echo "$HOME")" ;;
+files) # the first file manager found
+    for f in nautilus thunar nemo dolphin pcmanfm; do command -v $f >/dev/null || continue
+        [ $f = nautilus ] && set -- --new-window "$@"; exec $f "$@"; done
+    command -v yazi >/dev/null && exec $me term yazi "$@"
+    say info 'No file manager is installed' ;;
+browser) # browser [--private] [address]: $SWAY_BROWSER, or the first one found
+    for b in "$SWAY_BROWSER" brave brave-browser brave-browser-stable google-chrome-stable google-chrome chromium chromium-browser vivaldi firefox; do
+        [ -n "$b" ] && command -v "$b" >/dev/null && break; b=; done
+    if [ -z "$b" ] && command -v flatpak >/dev/null; then
+        for b in com.brave.Browser com.google.Chrome org.chromium.Chromium org.mozilla.firefox; do flatpak info $b >/dev/null 2>&1 && break; b=; done
+        [ -n "$b" ] && run=(flatpak run $b)
+    fi
+    [ -n "$b" ] || { say info 'No browser is installed'; exit 1; }
+    run=("${run[@]:-$b}")
+    if [[ $b == *firefox* ]]; then args=("${@/#--private/--private-window}"); args=("${args[@]/#--app=/}")
+    else args=("${@/#--private/--incognito}"); [ -n "$SWAY_CPU" ] && args+=(--disable-gpu); fi
+    exec "${run[@]}" "${args[@]}" ;;
+web) exec $me browser "--app=$1" ;;   # a web page in its own window (a normal tab in Firefox)
+session-ctl) # suspend | reboot | poweroff, with or without systemd
+    if [ -d /run/systemd/system ]; then exec systemctl "$1"; else exec loginctl "$1"; fi ;;
+osd) # osd volume|mic|brightness raise|lower|+1|-1|mute. Uses SwayOSD, or a notification without it
+    if running swayosd-server; then
+        case $1 in volume) o=--output-volume ;; mic) o=--input-volume ;; *) o=--brightness ;; esac
+        exec swayosd-client $o "${2/#mute/mute-toggle}"
+    fi
+    case $2 in raise) n=5 s=+ ;; lower) n=5 s=- ;; +1) n=1 s=+ ;; -1) n=1 s=- ;; esac
+    if [ "$1" = brightness ]; then
+        brightnessctl -q -c backlight set "$( [ $s = + ] && echo "+$n%" || echo "$n%-")"
+        v=$(brightnessctl -m -c backlight | cut -d, -f4 | tr -d %); t="Brightness $v%"; i=nightlight
+    else
+        [ "$1" = mic ] && { d=@DEFAULT_AUDIO_SOURCE@; t=Microphone; i=mic; } || { d=@DEFAULT_AUDIO_SINK@; t=Volume; i=audio; }
+        if [ "$2" = mute ]; then wpctl set-mute $d toggle; else wpctl set-volume -l 1 $d "$n%$s"; fi
+        r=$(wpctl get-volume $d); v=$(awk '{printf "%d", $2*100+.5}' <<<"$r")
+        if [[ $r == *MUTED* ]]; then t="$t muted"; i=$i-off; else t="$t $v%"; fi
+    fi
+    say $i -t 1200 -h "int:value:$v" -h string:x-canonical-private-synchronous:osd "$t" ;;
+
+bar) # restart the bar so it matches a reloaded config
+    pkill -u "$UID" -x waybar && sleep 0.3
+    css=$c/waybar-motion.css; $me is animations || css=$c/waybar.css
+    exec waybar -c $c/waybar.jsonc -s "$css" >/dev/null 2>&1 ;;
+apps) pkill -u "$UID" -f "^/usr/bin/python3 $c/bin/drawer" || exec /usr/bin/python3 $c/bin/drawer ;;
+is) # is <toggle>: succeeds when it is on (the Toggle menu shows this)
+    case $1 in
+        nightlight) running wlsunset ;;
+        idle) pgrep -u "$UID" -ax swayidle | grep -q timeout ;;
+        animations) [ ! -e "$state/no-animations" ] ;;
+        dnd) makoctl mode | grep -q do-not-disturb ;;
+        recording) running wf-recorder ;;
+        bluetooth) timeout 2 bluetoothctl show | grep -q 'Powered: yes' ;;
+        laptop) swaymsg -t get_outputs | jq -e 'any(.[]; .active and (.name|test("^(eDP|LVDS|DSI)")))' >/dev/null ;;
+        *) false ;;
+    esac ;;
+bar-dnd) # the bell in the bar
+    if $me is dnd; then echo '{"text":"\udb80\udc9b","class":"on","tooltip":"Notifications silenced"}'
+    else echo '{"text":"\udb80\udc9a","class":"off","tooltip":"Notifications on"}'; fi ;;
+bar-animations) # the animations button in the bar
+    if $me is animations; then echo '{"text":"\udb82\udd3a","class":"on","tooltip":"Animations on"}'
+    else echo '{"text":"\udb82\ude8f","class":"off","tooltip":"Animations off"}'; fi ;;
+animations) # switch every animation on or off
+    if $me is animations; then touch "$state/no-animations"; t=off; else rm -f "$state/no-animations"; t=on; fi
+    $me fade-windows; setsid -f $me bar >/dev/null 2>&1
+    say animations -t 1500 "Animations $t" ;;
+fade-windows) # start or stop the helper that fades new windows in
+    pkill -u "$UID" -f "^/usr/bin/python3 $c/bin/fade-windows"
+    $me is animations && setsid -f /usr/bin/python3 $c/bin/fade-windows >/dev/null 2>&1 ;;
+menu) exec $c/bin/menu "$@" ;;
+panel) exec /usr/bin/python3 $c/bin/panel "$@" ;;   # wifi | bluetooth | volume | notifications
+agents) exec $c/bin/agents ;;
+keys)
+    awk 'BEGIN{n=split("Apps=apps Menus=toggle Clipboard=clipboard Notifications=notify Panels=hardware Capture=capture Windows=windows Groups=windows Scratchpad=windows Workspaces=workspaces Monitors=scale Media=media",a," ")
+               for(j=1;j<=n;j++){split(a[j],b,"="); ic[b[1]]=b[2]}}
+         /^### /{i=($2 in ic)?ic[$2]:"keys"; d=""; next}
+         /^## /{d=substr($0,4); next}
+         /^bindsym /{ if(d!=""){k=$2; if(k ~ /^--/)k=$3
+            if(k ~ /button/) next
+            gsub(/\$mod/,"Super",k); gsub(/\$alt/,"Alt",k)
+            printf "%-26s %s%cicon%ctn-%s\n",k,d,0,31,i} next}
+         {d=""}' $c/config | pick --width 70 --lines 20 --placeholder 'Search shortcuts' --prompt 'Keys  ' >/dev/null ;;
+
+lock) running swaylock || { [ -f "$state/lock.png" ] && set -- -i "$state/lock.png"; exec swaylock -f -C $c/swaylock.conf "$@"; } ;;
+idle)
+    if [ "$1" = toggle ]; then running swayidle && set -- off || set -- on; n=1; fi
+    pkill -u "$UID" -x swayidle
+    if [ "$1" = off ]; then
+        [ -n "$n" ] && say idle 'Idle locking off' 'The screen stays on; closing the lid still locks'
+        # Still lock before sleep.
+        exec swayidle -w before-sleep "$me lock"
+    fi
+    [ -n "$n" ] && say idle 'Idle locking on'
+    exec swayidle -w timeout 300 "$me lock" \
+        timeout 600 'swaymsg -q "output * power off"' resume 'swaymsg -q "output * power on"' \
+        timeout 900 "$me session-ctl suspend" \
+        before-sleep "$me lock" lock "$me lock" ;;
+
+clip) # terminals need Ctrl+Shift+C/V
+    m=ctrl
+    case "$(focused '.app_id // .window_properties.class // ""' | tr A-Z a-z)" in
+        foot*|sway-*|*terminal*|*alacritty*|*kitty*|*ghostty*) case $1 in c|v) m=ctrl+shift ;; esac ;;
+    esac
+    exec $c/bin/sendkey $m "$1" ;;
+clipboard)
+    s=$(cliphist list | sed 's/$/\x00icon\x1ftn-clipboard/; /\[\[ binary data/s/tn-clipboard$/tn-image/' | pick --width 70 --prompt 'Clipboard  ') && [ -n "$s" ] &&
+        cliphist decode <<<"$s" | wl-copy ;;
+
+dnd) makoctl mode -t do-not-disturb >/dev/null
+    if makoctl mode | grep -q do-not-disturb; then running swayosd-server && swayosd-client --custom-message 'Notifications silenced' --custom-icon notifications-disabled-symbolic
+    else say notify 'Notifications on'; fi
+    pkill -RTMIN+8 -u "$UID" -x waybar ;;
+time) say time "$(date +%H:%M)" "$(date '+%A, %d %B %Y')" ;;
+battery) for b in /sys/class/power_supply/BAT*; do break; done
+    [ -e "$b/capacity" ] || { say battery 'No battery'; exit; }
+    say battery "Battery $(cat $b/capacity)%" "$(cat $b/status)" ;;
+weather) say weather 'Weather' "$(curl -fsS -m 8 'https://wttr.in/?format=%l:+%C+%t' || echo 'Not available right now')" ;;
+remind)
+    t=$(pick --lines 0 --prompt 'Remind me in how many minutes?  ' </dev/null)
+    [[ $t =~ ^[0-9]+$ ]] || exit
+    w=$(pick --lines 0 --prompt 'About what?  ' </dev/null)
+    if [ ! -d /run/systemd/system ]; then   # forgotten at logout, and not listed by "reminders"
+        (exec -a sway-reminder sleep "${t}m" && notify-send -a sway -i "${I}reminder.svg" -u critical Reminder "${w:-Time is up}") >/dev/null 2>&1 &
+        say reminder "Reminder in $t min" "$w"; exit
+    fi
+    systemd-run --user --quiet --unit="reminder-$(date +%s)" --description="${w:-Reminder}" --on-active="${t}m" \
+        notify-send -a sway -i "${I}reminder.svg" -u critical Reminder "${w:-Time is up}" && say reminder "Reminder in $t min" "$w" ;;
+reminders) [ -d /run/systemd/system ] || { say reminder Reminders "$(pgrep -u "$UID" -fc '^sway-reminder') waiting"; exit; }
+    say reminder Reminders "$(systemctl --user list-timers 'reminder-*' --output=json |
+        jq -r '.[] | (.next/1000000 | strflocaltime("%H:%M")) + "  " + .unit' |
+        while read -r at u; do echo "$at  $(systemctl --user show -P Description "$u")"; done | grep . || echo None)" ;;
+reminders-clear) if [ -d /run/systemd/system ]; then systemctl --user stop 'reminder-*.timer'; else pkill -u "$UID" -f '^sway-reminder'; fi; say reminder 'Reminders cleared' ;;
+
+shot)
+    d=~/Pictures/Screenshots; mkdir -p "$d"; f=$d/$(date +%Y-%m-%d_%H-%M-%S).png
+    if [ "$1" = full ]; then grim -o "$(output .name)" "$f"
+    else g=$(slurp -b 1a1b2699 -c 7aa2f7ff -s 7aa2f722 -w 2) || exit; grim -g "$g" "$f"; fi &&
+        wl-copy -t image/png <"$f" && notify-send -a sway -i "$f" 'Screenshot saved and copied' "${f/#$HOME/\~}" ;;
+record)
+    if pkill -INT -u "$UID" -x wf-recorder; then say record 'Recording saved' '~/Videos/Recordings'; exit; fi
+    d=~/Videos/Recordings; mkdir -p "$d"
+    g=$(slurp -b 1a1b2699 -c 7aa2f7ff -s 7aa2f722 -w 2) || exit
+    say record -t 2000 'Recording' 'Press Alt+Print again to stop'; sleep 2.3
+    exec wf-recorder -r 30 -g "$g" -c libx264 -p preset=veryfast -f "$d/$(date +%Y-%m-%d_%H-%M-%S).mp4" >/dev/null 2>&1 ;;
+color)
+    p=$(slurp -p -b 00000000) || exit
+    h=$(grim -g "$p" -t ppm - | $im - -format '%[hex:p{0,0}]' info:-) && h="#${h:0:6}"
+    printf %s "$h" | wl-copy && say color "Color $h" Copied ;;
+ocr)
+    g=$(slurp -b 1a1b2699 -c 7aa2f7ff -s 7aa2f722 -w 2) || exit
+    t=$(grim -g "$g" - | $im - -resize 200% png:- | tesseract - - 2>/dev/null)
+    [ -n "${t//[[:space:]]/}" ] && printf %s "$t" | wl-copy && say ocr 'Text copied' "$t" || say ocr 'No text found' ;;
+
+max) # fill the workspace but keep the bar
+    if [ "$(focused '(.marks|index("max")) != null')" = true ]; then swaymsg -q 'unmark max, floating disable'
+    else swaymsg -q 'floating enable, resize set 100 ppt 100 ppt, move position 0 0, mark --add max'; fi ;;
+pop)
+    if [ "$(focused .sticky)" = true ]; then swaymsg -q 'sticky disable, floating disable'
+    else swaymsg -q 'floating enable, resize set 70 ppt 70 ppt, move position center, sticky enable'; fi ;;
+opacity)
+    id=$(focused .id)
+    if [ "$(focused "(.marks|index(\"clear$id\")) != null")" = true ]; then swaymsg -q "opacity 1, unmark clear$id"
+    else swaymsg -q "opacity 0.9, mark --add clear$id"; fi ;;
+console)
+    swaymsg '[app_id="^sway-console$"] scratchpad show' >/dev/null 2>&1 && exit
+    foot -c $c/foot.ini -a sway-console &
+    for _ in {1..40}; do sleep 0.05
+        swaymsg '[app_id="^sway-console$"] move scratchpad, scratchpad show' >/dev/null 2>&1 && break
+    done ;;
+
+scale) # up | down | a number
+    s=(1 1.25 1.5 1.75 2); now=$(output .scale); n=$1
+    if [ "$1" = up ]; then n=$(printf '%s\n' "${s[@]}" | awk -v n="$now" '$1>n+0.01{print;exit}')
+    elif [ "$1" = down ]; then n=$(printf '%s\n' "${s[@]}" | awk -v n="$now" '$1<n-0.01{l=$1} END{print l}'); fi
+    [ -n "$n" ] && swaymsg -q "output $(output .name) scale $n" && say scale -t 1500 "Scale $n" ;;
+scale-menu) n=$(printf '%s\n' 1 1.25 1.5 1.75 2 | icon scale | pick --prompt 'Display scale  ') && [ -n "$n" ] && exec $me scale "$n" ;;
+laptop) # never turn off the only screen
+    laptop=$(swaymsg -t get_outputs 2>/dev/null | jq -r 'first(.[].name|select(test("^(eDP|LVDS|DSI)"))) // "eDP-1"')
+    others=$(swaymsg -t get_outputs | jq '[.[] | select(.active and (.name|test("^(eDP|LVDS|DSI)")|not))] | length')
+    on=$(swaymsg -t get_outputs | jq '[.[] | select(.active and (.name|test("^(eDP|LVDS|DSI)")))] | length')
+    case $1 in
+        on) swaymsg -q "output $laptop enable" ;;
+        lid-closed) [ "$others" -gt 0 ] && swaymsg -q "output $laptop disable" ;;
+        toggle) if [ "$on" = 0 ]; then swaymsg -q "output $laptop enable"
+            elif [ "$others" -gt 0 ]; then swaymsg -q "output $laptop disable"
+            else say laptop 'This is the only screen'; fi ;;
+    esac ;;
+kbdlight) for d in /sys/class/leds/*kbd_backlight; do break; done
+    [ -e "$d" ] || { say kbdlight 'No keyboard backlight'; exit; }
+    d=${d##*/}; n=$(( ($(brightnessctl -d $d get) + 1) % ($(brightnessctl -d $d max) + 1) )); brightnessctl -q -d $d set $n ;;
+nightlight) pkill -u "$UID" -x wlsunset && exit; exec wlsunset -T 4001 -t 4000 ;;
+power)
+    if ! command -v powerprofilesctl >/dev/null; then   # Fedora: tuned answers the same D-Bus calls
+        pp=(net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile)
+        now=$(busctl get-property "${pp[@]}" 2>/dev/null | cut -d'"' -f2); [ -n "$now" ] || { say power 'Power profiles are not available'; exit; }
+        p=$(printf '%s\n' power-saver balanced performance | icon power | pick --prompt "Power ($now)  ") && [ -n "$p" ] &&
+            busctl set-property "${pp[@]}" s "$p" && say power "Power profile: $p"
+        exit
+    fi
+    now=$(powerprofilesctl get)
+    p=$(powerprofilesctl list | sed -n 's/^[* ] \([a-z-]*\):$/\1/p' |
+        sed 's/^power-saver$/&\x00icon\x1ftn-saver/; s/^balanced$/&\x00icon\x1ftn-balanced/; s/^performance$/&\x00icon\x1ftn-performance/' | pick --prompt "Power ($now)  ") &&
+        [ -n "$p" ] && powerprofilesctl set "$p" && say power "Power profile: $p" ;;
+bluetooth)
+    if [ "$1" = toggle ]; then
+        if $me is bluetooth; then bluetoothctl power off && say bluetooth-off 'Bluetooth off'
+        else bluetoothctl power on && say bluetooth 'Bluetooth on'; fi >/dev/null; exit
+    fi
+    exec $me panel bluetooth ;;
+
+wallpaper) # your own pictures go in ~/Pictures/Wallpapers
+    f=$state/wallpaper; now=$(cat "$f" 2>/dev/null)
+    if [ "$1" = next ] || [ ! -f "$now" ]; then
+        mapfile -t all < <(find $c/backgrounds ~/Pictures/Wallpapers -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \) 2>/dev/null | sort)
+        i=0; for k in "${!all[@]}"; do [ "${all[k]}" = "$now" ] && i=$(( (k+1) % ${#all[@]} )); done
+        now=${all[i]}; printf '%s\n' "$now" >"$f"
+    fi
+    # a soft, darker copy for the lock screen
+    [ "$state/lock.png" -nt "$f" ] || $im "$now" -resize '1920x1080^' -gravity center -extent 1920x1080 -resize 10% -blur 0x3 -resize 1000% \
+        -fill '#1a1b26' -colorize 40 "PNG24:$state/lock.png" &
+    old=$(pgrep -u "$UID" -x swaybg)
+    swaybg -c 1a1b26 ${now:+-i "$now"} -m fill >/dev/null 2>&1 &
+    [ -n "$old" ] && sleep 0.4 && kill $old ;;
+*) echo "do: unknown action '$a'" >&2; exit 1 ;;
+esac

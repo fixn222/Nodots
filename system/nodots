@@ -1,0 +1,28 @@
+#!/bin/bash
+# Starts Sway.  nodots [--cpu]
+# --cpu draws everything on the CPU, for computers whose graphics card shows dots or broken pixels.
+cpu=; [ "$1" = --cpu ] && { cpu=1; shift; }
+export XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=sway XDG_SESSION_TYPE=wayland MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM='wayland;xcb' QT_QPA_PLATFORMTHEME=gtk3 XCURSOR_THEME=Bibata-Modern-Classic XCURSOR_SIZE=24
+export XCURSOR_PATH="$HOME/.local/share/icons:$HOME/.icons:/usr/local/share/icons:/usr/share/icons"
+vars=(MOZ_ENABLE_WAYLAND QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME XCURSOR_THEME XCURSOR_SIZE XCURSOR_PATH)
+[ -e /etc/xdg/menus/gnome-applications.menu ] && { export XDG_MENU_PREFIX=gnome-; vars+=(XDG_MENU_PREFIX); }
+preload=()
+if [ -n "$cpu" ]; then
+    export SWAY_CPU=1 WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1
+    export LIBGL_ALWAYS_SOFTWARE=1 GBM_ALWAYS_SOFTWARE=1 LIBVA_DRIVER_NAME=disabled GSK_RENDERER=cairo
+    export QT_QUICK_BACKEND=software WEBKIT_DISABLE_DMABUF_RENDERER=1
+    vars+=(SWAY_CPU LIBGL_ALWAYS_SOFTWARE GBM_ALWAYS_SOFTWARE LIBVA_DRIVER_NAME GSK_RENDERER QT_QUICK_BACKEND WEBKIT_DISABLE_DMABUF_RENDERER)
+    for f in /usr/share/vulkan/icd.d/lvp_icd*.json; do [ -r "$f" ] && { export VK_DRIVER_FILES=$f; vars+=(VK_DRIVER_FILES); break; }; done
+    # Optional helper (extras/fast-blend), only for the wlroots version it was built for.
+    fast=/usr/local/lib/nodots/fast-blend.so
+    if [ -r "$fast" ] && [ -r "$fast.wlroots" ] && ldd "$(command -v sway)" | grep -qF "$(cat "$fast.wlroots")"; then preload=(env LD_PRELOAD="$fast"); fi
+fi
+bus=(); [ -n "$DBUS_SESSION_BUS_ADDRESS" ] || [ -S "$XDG_RUNTIME_DIR/bus" ] || ! command -v dbus-run-session >/dev/null || bus=(dbus-run-session --)
+systemd=; [ -d /run/systemd/system ] && systemd=1
+# Programs started by systemd or D-Bus need the same settings; take them back at logout.
+[ -n "$systemd" ] && dbus-update-activation-environment --systemd "${vars[@]}" XDG_CURRENT_DESKTOP
+"${bus[@]}" "${preload[@]}" sway "$@"
+code=$?
+[ -n "$systemd" ] && systemctl --user unset-environment "${vars[@]}" XDG_CURRENT_DESKTOP WAYLAND_DISPLAY DISPLAY SWAYSOCK
+exit $code

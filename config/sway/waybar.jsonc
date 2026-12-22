@@ -1,0 +1,40 @@
+{
+  "layer": "top", "position": "top", "height": 34, "spacing": 0, "margin-top": 6, "margin-left": 9, "margin-right": 9,
+  "reload_style_on_change": false,
+  "modules-left": ["custom/menu", "sway/workspaces", "sway/mode"],
+  "modules-center": ["clock"],
+  "modules-right": ["tray", "bluetooth", "network", "pulseaudio", "cpu", "battery", "custom/animations", "custom/dnd", "custom/power"],
+  "custom/menu": { "format": "\udb80\udc3b", "tooltip": false, "on-click": "~/.config/sway/bin/do menu" },
+  "custom/animations": { "exec": "~/.config/sway/bin/do bar-animations", "return-type": "json", "interval": "once", "on-click": "~/.config/sway/bin/do animations" },
+  "custom/dnd": { "exec": "~/.config/sway/bin/do bar-dnd", "return-type": "json", "interval": "once", "signal": 8, "on-click": "~/.config/sway/bin/do panel notifications", "on-click-right": "~/.config/sway/bin/do dnd" },
+  "custom/power": { "format": "\udb81\udc25", "tooltip": false, "on-click": "~/.config/sway/bin/do menu system" },
+  "sway/workspaces": {
+    "format": "{name}",
+    "persistent-workspaces": { "1": [], "2": [], "3": [], "4": [], "5": [] }
+  },
+  "clock": { "format": "{:%A %H:%M}", "format-alt": "{:%d %B  W%V  %Y}", "tooltip-format": "<tt>{calendar}</tt>" },
+  "tray": { "icon-size": 13, "spacing": 12 },
+  "bluetooth": {
+    "format": "\udb80\udcaf", "format-disabled": "\udb80\udcb2", "format-off": "\udb80\udcb2", "format-connected": "\udb80\udcb1",
+    "format-no-controller": "", "tooltip-format": "{num_connections} connected", "on-click": "~/.config/sway/bin/do panel bluetooth"
+  },
+  "network": {
+    "interval": 5,
+    "format-icons": ["\udb82\udd2f", "\udb82\udd1f", "\udb82\udd22", "\udb82\udd25", "\udb82\udd28"],
+    "format-wifi": "{icon}", "format-ethernet": "\udb80\ude00", "format-disconnected": "\udb82\udd2e",
+    "tooltip-format-wifi": "{essid} ({signalStrength}%)", "tooltip-format-ethernet": "Wired", "tooltip-format-disconnected": "Offline",
+    "on-click": "~/.config/sway/bin/do panel wifi"
+  },
+  "pulseaudio": {
+    "format": "{icon}", "format-muted": "\ueee8", "format-icons": { "default": ["\uf026", "\uf027", "\uf028"] },
+    "tooltip-format": "Volume {volume}%", "scroll-step": 5, "on-click": "~/.config/sway/bin/do panel volume",
+    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+  },
+  "cpu": { "interval": 5, "format": "\udb80\udf5b", "tooltip": true, "on-click": "~/.config/sway/bin/do term btop" },
+  "battery": {
+    "interval": 30, "states": { "warning": 20, "critical": 10 },
+    "format": "{capacity}% {icon}", "format-charging": "{capacity}% \udb80\udc84", "format-plugged": "{capacity}% \uf1e6",
+    "format-icons": ["\udb80\udc7a", "\udb80\udc7c", "\udb80\udc7e", "\udb80\udc80", "\udb80\udc82", "\udb80\udc79"],
+    "tooltip-format": "{timeTo}  {power:.1f}W", "on-click": "~/.config/sway/bin/do power"
+  }
+}

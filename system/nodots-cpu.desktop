@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Nodots (CPU)
+Comment=The same desktop drawn without the graphics card
+Exec=/usr/local/bin/nodots --cpu
+Type=Application
+DesktopNames=sway

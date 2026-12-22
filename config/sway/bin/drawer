@@ -1,0 +1,123 @@
+#!/usr/bin/python3
+"""App drawer: groups on the left, icon grid on the right. Type to search, arrows to move,
+Enter to open, Tab to change group, Escape or a click outside to close. Colours: drawer.css"""
+import os, sys
+import gi
+gi.require_version('Gdk', '3.0'); gi.require_version('Gtk', '3.0'); gi.require_version('GtkLayerShell', '0.1')
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell as Layer, Pango
+from applist import C, GROUPS, apps, group, launch
+from motion import Motion, ON, tween
+ICON, TILE, SIDE = 48, 128, 200
+
+class Drawer(Motion, Gtk.Window):
+    def __init__(self):
+        super().__init__(name='drawer')
+        Layer.init_for_window(self); Layer.set_namespace(self, 'sway-drawer'); Layer.set_layer(self, Layer.Layer.OVERLAY)
+        for e in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT): Layer.set_anchor(self, e, True)
+        Layer.set_exclusive_zone(self, -1); Layer.set_keyboard_mode(self, Layer.KeyboardMode.EXCLUSIVE)
+        self.set_visual(self.get_screen().get_rgba_visual()); self.set_app_paintable(True)
+        # Fit the smallest screen, so the panel is right wherever it opens.
+        d = Gdk.Display.get_default(); geo = [d.get_monitor(i).get_geometry() for i in range(d.get_n_monitors())]
+        self.cols = max(3, min(6, int((min(g.width for g in geo) * .9 - SIDE - 70) // TILE)))
+        height = int(min(680, min(g.height for g in geo) * .85))
+        self.group, self.sel, self.rows, self.tiles = 'All', None, [], []
+        for a in apps(): self.tiles.append(self.tile(a))
+
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, name='side'); side.set_size_request(SIDE, -1)
+        side.pack_start(Gtk.Label(label='Applications', xalign=0, name='title'), False, False, 0)
+        self.tabs = {}
+        for g in ['All'] + [g for g in GROUPS if any(t.group == g for t in self.tiles)]:
+            n = sum(g in ('All', t.group) for t in self.tiles); b = Gtk.Button(can_focus=False); row = Gtk.Box(spacing=10)
+            row.pack_start(Gtk.Image.new_from_gicon(Gio.ThemedIcon.new('tn-cat-' + g.lower()), Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
+            row.pack_start(Gtk.Label(label=g, xalign=0), True, True, 0)
+            count = Gtk.Label(label=str(n)); count.get_style_context().add_class('count'); row.pack_end(count, False, False, 0)
+            b.add(row); b.connect('clicked', lambda _, g=g: self.choose(g)); side.pack_start(b, False, False, 0); self.tabs[g] = b
+
+        self.entry = Gtk.SearchEntry(placeholder_text='Search apps', name='search'); self.entry.connect('changed', lambda _: self.fill())
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, name='list')
+        self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.scroll.add(self.list)
+        self.scroll.set_size_request(self.cols * TILE + 24, -1)
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, name='main')
+        main.pack_start(self.entry, False, False, 0); main.pack_start(self.scroll, True, True, 0)
+        self.panel = Gtk.Box(name='panel', halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER); self.panel.set_size_request(-1, height)
+        self.panel.pack_start(side, False, False, 0); self.panel.pack_start(main, True, True, 0); self.add(self.panel)
+        self.connect('key-press-event', self.key); self.connect('button-press-event', self.click); self.connect('destroy', Gtk.main_quit)
+        self.choose('All'); self.animate(self.panel, 14); self.show_all(); self.entry.grab_focus()
+
+    def tile(self, app):
+        b = Gtk.Button(can_focus=False, tooltip_text=app.get_description()); b.set_size_request(TILE, 112); b.get_style_context().add_class('tile')
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, valign=Gtk.Align.CENTER)
+        img = Gtk.Image.new_from_gicon(app.get_icon() or Gio.ThemedIcon.new('application-x-executable'), Gtk.IconSize.DIALOG); img.set_pixel_size(ICON)
+        box.pack_start(img, False, False, 0)
+        box.pack_start(Gtk.Label(label=app.get_name(), wrap=True, lines=2, justify=Gtk.Justification.CENTER, ellipsize=Pango.EllipsizeMode.END,
+                                 wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=14), False, False, 0)
+        b.add(box); b.app, b.group = app, group(app); b.connect('clicked', self.open)
+        b.name = app.get_name().lower()
+        b.words = ' '.join([app.get_generic_name() or '', app.get_description() or '', os.path.basename(app.get_executable() or ''), *app.get_keywords()]).lower()
+        return b
+
+    def light(self, g):
+        for n, b in self.tabs.items(): (b.get_style_context().add_class if n == g else b.get_style_context().remove_class)('on')
+
+    def choose(self, g):
+        self.group = g
+        if self.entry.get_text(): self.entry.set_text('')   # refills the grid
+        else: self.fill()
+        if ON and self.get_mapped(): self.list.set_opacity(0); tween(self.list, 140, self.list.set_opacity)
+
+    def fill(self):
+        q = self.entry.get_text().strip().lower(); self.light('All' if q else self.group)
+        if q:   # searching always looks at every app, best match first
+            rank = lambda t: 0 if t.name.startswith(q) else 1 if ' ' + q in t.name else 2 if q in t.name else 3 if ' ' + q in ' ' + t.words else 9
+            hits = sorted((t for t in self.tiles if rank(t) < 9), key=rank); parts = [('Results' if hits else 'No app matches', hits)]
+        else:
+            parts = [(g, [t for t in self.tiles if t.group == g]) for g in GROUPS if self.group in ('All', g)]
+        for t in self.tiles:
+            if t.get_parent(): t.get_parent().remove(t)
+        for w in self.list.get_children(): w.destroy()
+        self.rows = []
+        for title, tiles in parts:
+            if not tiles and not q: continue
+            head = Gtk.Label(label=title, xalign=0); head.get_style_context().add_class('head'); self.list.pack_start(head, False, False, 0)
+            grid = Gtk.Grid(column_homogeneous=True, halign=Gtk.Align.START); self.list.pack_start(grid, False, False, 0)
+            for i, t in enumerate(tiles):
+                if i % self.cols == 0: self.rows.append([])
+                self.rows[-1].append(t); grid.attach(t, i % self.cols, i // self.cols, 1, 1)
+        self.list.show_all(); self.scroll.get_vadjustment().set_value(0); self.select(self.rows[0][0] if self.rows else None)
+
+    def select(self, t):
+        if self.sel: self.sel.get_style_context().remove_class('sel')
+        self.sel = t
+        if t: t.get_style_context().add_class('sel'); GLib.idle_add(self.reveal, t)
+
+    def reveal(self, t):
+        if t is self.sel and t.get_mapped():
+            adj = self.scroll.get_vadjustment(); y = t.translate_coordinates(self.list, 0, 0)[1]; h = t.get_allocated_height()
+            if self.rows and t in self.rows[0]: adj.set_value(0)
+            else: adj.clamp_page(y - 36, y + h + 8)
+
+    def key(self, _, e):
+        k = Gdk.keyval_name(e.keyval)
+        if k in ('Return', 'KP_Enter'):
+            if self.sel: self.open(self.sel)
+            return True
+        if k == 'Escape': self.close(); return True
+        if k in ('Tab', 'ISO_Left_Tab'):
+            n = list(self.tabs); self.choose(n[(n.index(self.group) + (1 if k == 'Tab' else -1)) % len(n)]); return True
+        if k in ('Up', 'Down', 'Left', 'Right') and self.sel:
+            r = next(i for i, row in enumerate(self.rows) if self.sel in row); c = self.rows[r].index(self.sel)
+            if k in ('Up', 'Down'): r = max(0, min(len(self.rows) - 1, r + (1 if k == 'Down' else -1))); self.select(self.rows[r][min(c, len(self.rows[r]) - 1)])
+            else: flat = sum(self.rows, []); self.select(flat[(flat.index(self.sel) + (1 if k == 'Right' else -1)) % len(flat)])
+            return True
+        return False
+
+    def click(self, _, e):
+        a = self.panel.get_allocation()
+        if not (a.x <= e.x_root < a.x + a.width and a.y <= e.y_root < a.y + a.height): self.close()
+
+    def open(self, t): launch(t.app); self.close()
+
+s = Gtk.Settings.get_default(); s.set_property('gtk-icon-theme-name', 'TokyoNight-Sway'); s.set_property('gtk-enable-animations', ON)
+css = Gtk.CssProvider(); css.load_from_path(C + '/drawer.css')
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+Drawer(); Gtk.main()
