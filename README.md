@@ -75,3 +75,7 @@ tests/containers.sh clean
 - Colours: [Tokyo Night](https://github.com/folke/tokyonight.nvim). Shortcuts: modelled on [Omarchy](https://omarchy.org).
 - Menu icons: drawn from [Nerd Fonts](https://www.nerdfonts.com) Material Design glyphs with `extras/art/make-icons.py`.
 - Downloaded at install where the distro lacks them: JetBrainsMono Nerd Font, [Bibata](https://github.com/ful1e5/Bibata_Cursor) and [adw-gtk3](https://github.com/lassekongo83/adw-gtk3).
+
+## License
+
+[MIT](LICENSE). The Tokyo Night fish colours and the Material Design glyphs in the menu icons come from the projects credited above and keep their own licenses.
