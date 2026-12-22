@@ -6,7 +6,14 @@ My graphics card broke and started filling the screen with dots. So I built a de
 
 It is a see-through Tokyo Night setup for [Sway](https://swaywm.org) with Omarchy-style shortcuts, its own menus and dropdown panels, and an install script for the main Linux families. It works on healthy graphics cards too.
 
-![Desktop](docs/desktop.png)
+![Desktop](docs/desktop.jpg)
+
+| | |
+|---|---|
+| ![App drawer](docs/app-drawer.jpg) | ![Main menu](docs/menu-main.jpg) |
+| ![Wi-Fi panel](docs/panel-wifi.jpg) | ![Volume panel](docs/panel-volume.jpg) |
+
+**[See every feature with pictures](docs/README.md)**
 
 ## Install
 
