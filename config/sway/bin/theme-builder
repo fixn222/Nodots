@@ -1,0 +1,148 @@
+#!/usr/bin/python3
+"""The Theme Builder. Every change shows on the desktop at once; closing without Keep puts everything back.
+The work is done in theming.py. Colours: panel.css"""
+import os, signal, subprocess, sys
+import gi
+gi.require_version('Gdk', '3.0'); gi.require_version('Gtk', '3.0')
+from gi.repository import Gdk, GLib, Gtk, Pango
+import theming as T
+ABOUT = {'bg': 'Background', 'surface': 'Raised areas', 'overlay': 'Quiet borders', 'muted': 'Quiet text', 'text': 'Text', 'accent': 'Accent: borders, buttons', 'red': 'Red: errors',
+         'orange': 'Orange: highlights', 'yellow': 'Yellow: warnings', 'green': 'Green: success', 'teal': 'Teal', 'cyan': 'Cyan: headings, links', 'blue': 'Blue', 'purple': 'Purple'}
+STRIP = ['bg', 'overlay', 'text', 'accent', 'red', 'orange', 'yellow', 'green', 'cyan', 'purple']
+NAMES = {'default': 'Side by side', 'output': 'To another screen', 'container': 'To every window', 'none': 'Never'}
+
+def cls(w, *names):
+    for n in names: w.get_style_context().add_class(n)
+    return w
+def label(text, *names, **kw): return cls(Gtk.Label(label=text, xalign=0, ellipsize=kw.pop('ellipsize', Pango.EllipsizeMode.END), **kw), *names)
+def button(text, fn, *names): b = cls(Gtk.Button(label=text, valign=Gtk.Align.CENTER), 'small', *names); b.connect('clicked', lambda _: fn()); return b
+def rgba(h): c = Gdk.RGBA(); c.parse('#' + h); return c
+def same(a, b): return a['colors'] == b['colors'] and a['look'] == b['look']
+
+class Builder(Gtk.Window):
+    def __init__(self):
+        super().__init__(title='Theme Builder', name='panel-window'); self.set_default_size(500, 560)
+        self.now = T.current(); self.shown = self.now; self.past = []; self.timer = 0; self.filling = False; self.done = False
+        self.css = Gtk.CssProvider(); Gtk.StyleContext.add_provider_for_screen(self.get_screen(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+        box = cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, name='panel'), 'builder'); self.add(box)
+        self.stack = Gtk.Stack(vexpand=True); sw = Gtk.StackSwitcher(stack=self.stack, halign=Gtk.Align.CENTER); box.pack_start(sw, False, False, 0)
+        self.warn = label('', 'msg', wrap=True, ellipsize=Pango.EllipsizeMode.NONE, no_show_all=True); self.warn.set_max_width_chars(50); box.pack_start(self.warn, False, False, 0)
+        box.pack_start(self.stack, True, True, 0); self.colours, self.controls = {}, {}
+        self.cards = self.page('Themes'); page = self.page('Colours')
+        for r in T.ROLES: page.pack_start(self.colour(r), False, False, 0)
+        for name in ('Style', 'Windows'):
+            page = self.page(name)
+            for k, s in T.SETTINGS.items():
+                if s[0] == name: page.pack_start(self.setting(k, *s[1:4]), False, False, 0)
+        save = Gtk.Box(spacing=6); self.name = Gtk.Entry(placeholder_text='Name for your theme', max_length=40); self.name.connect('activate', lambda _: self.save())
+        save.pack_start(self.name, True, True, 0); save.pack_start(button('Save as', self.save), False, False, 0); box.pack_start(save, False, False, 0)
+        foot = Gtk.Box(spacing=6); self.undo_button = button('Undo', self.undo); foot.pack_start(self.undo_button, False, False, 0); foot.pack_start(button('Reset all', self.reset), False, False, 0)
+        foot.pack_end(button('Keep', self.keep, 'main'), False, False, 0); foot.pack_end(button('Cancel', self.close, 'quiet'), False, False, 0); box.pack_start(foot, False, False, 0)
+        self.connect('key-press-event', self.key); self.connect('destroy', lambda _: Gtk.main_quit())
+        self.fill_cards(); self.fill(); self.show_all()
+    def key(self, _, e):
+        if e.keyval == Gdk.KEY_Escape: self.close(); return True
+        if e.keyval == Gdk.KEY_z and e.state & Gdk.ModifierType.CONTROL_MASK and not isinstance(self.get_focus(), Gtk.Entry): self.undo(); return True
+    def page(self, name):
+        p = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, name='rows'); sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); sc.add(p); self.stack.add_titled(sc, name, name); return p
+    def row(self, text, *widgets):
+        r = cls(Gtk.Box(spacing=10), 'row', 'card', 'level'); r.pack_start(label(text, 'name'), True, True, 0)
+        for w in widgets: w.set_valign(Gtk.Align.CENTER); r.pack_start(w, False, False, 0)
+        return r
+
+    # ---- one row for each colour and setting
+    def colour(self, role):
+        b = Gtk.ColorButton(title=ABOUT[role], use_alpha=False, show_editor=True); e = Gtk.Entry(width_chars=8, max_length=7); self.colours[role] = b, e
+        b.connect('color-set', lambda b: self.set_colour(role, ''.join('%02x' % round(v * 255) for v in list(b.get_rgba())[:3])))
+        def typed(e):
+            v = e.get_text().lstrip('#').lower()
+            if len(v) == 6 and all(c in '0123456789abcdef' for c in v): self.set_colour(role, v)
+        e.connect('changed', typed); return self.row(ABOUT[role], e, b)
+    def setting(self, k, text, kind, lim):
+        if kind == 'bool': w = Gtk.Switch(); w.connect('notify::active', lambda w, _: self.set_look(k, w.get_active())); fill = w.set_active
+        elif kind in ('int', 'alpha'):
+            step = 1 if kind == 'int' else .01; w = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, *lim, step); w.set_size_request(170, -1); w.set_draw_value(False); n = label('', 'pct', width_chars=4)
+            show = lambda v: n.set_text(str(round(v)) if kind == 'int' else f'{v:.0%}')
+            w.connect('value-changed', lambda w: (show(w.get_value()), self.set_look(k, round(w.get_value()) if kind == 'int' else round(w.get_value(), 2))))
+            self.controls[k] = lambda v: (w.set_value(v), show(v)); return self.row(text, w, n)
+        elif kind == 'apps':
+            w = Gtk.Entry(width_chars=24, tooltip_text='App names as Sway knows them (app_id), with spaces between them')
+            w.connect('changed', lambda w: self.set_look(k, ' '.join(w.get_text().split()))); fill = w.set_text
+        else:
+            w = Gtk.ComboBoxText(); options = kind if isinstance(kind, list) else self.fonts()
+            for o in options: w.append(o, NAMES.get(o, o.capitalize()) if isinstance(kind, list) else o)
+            def fill(v):
+                if not w.set_active_id(str(v)): w.append(str(v), str(v)); w.set_active_id(str(v))
+            w.connect('changed', lambda w: self.set_look(k, w.get_active_id()))
+        self.controls[k] = fill; return self.row(text, w)
+    def fonts(self):   # the bar and menus are drawn with symbols that only Nerd Fonts have
+        out = subprocess.run(['fc-list', ':', 'family'], capture_output=True, text=True).stdout
+        return sorted({f for l in out.splitlines() if (f := l.split(',')[0]).endswith(('Nerd Font', 'Nerd Font Mono'))})
+    def fill_cards(self):
+        for w in self.cards.get_children(): w.destroy()
+        for k, t in T.themes().items():
+            inner = Gtk.Box(spacing=10); inner.pack_start(label(t['name'], 'name'), True, True, 0); strip = Gtk.DrawingArea(valign=Gtk.Align.CENTER); strip.set_size_request(200, 22); inner.pack_end(strip, False, False, 0)
+            strip.connect('draw', self.strip, t['colors']); b = Gtk.Button(); b.add(inner); b.connect('clicked', lambda _, t=t: self.change(T.merged(t, self.now)))
+            r = cls(Gtk.Box(), 'row', 'card'); r.pack_start(b, True, True, 0); r.theme = t; self.cards.pack_start(r, False, False, 0)
+            if t['mine']: r.pack_end(button('Delete', lambda t=t: self.delete(t), 'quiet'), False, False, 0)
+        self.cards.show_all()
+    def strip(self, w, cr, colors):
+        n = len(STRIP); a = w.get_allocation()
+        for i, r in enumerate(STRIP): Gdk.cairo_set_source_rgba(cr, rgba(colors[r])); cr.rectangle(i * a.width / n, 0, a.width / n + 1, a.height); cr.fill()
+
+    # ---- changes
+    def set_colour(self, role, v):
+        if not self.filling and v != self.now['colors'][role]: self.change({**self.now, 'name': 'Custom', 'colors': {**self.now['colors'], role: v}})
+    def set_look(self, k, v):
+        if self.filling or v == self.values.get(k): return
+        new = {**self.now, 'look': {**self.now['look'], k: v}}
+        try: T.check(new)
+        except ValueError: return      # half-typed
+        self.change(new, False)
+    def change(self, new, refill=True):
+        if not self.timer: self.past.append(self.now)      # one drag is one step
+        self.now = new; self.later(); self.fill(refill)
+    def later(self):
+        if self.timer: GLib.source_remove(self.timer)
+        self.timer = GLib.timeout_add(180, self.apply)
+    def apply(self):
+        self.timer = 0
+        if not same(self.now, self.shown):
+            try: T.preview(self.now); self.shown = self.now
+            except OSError as e: self.warn.set_text(f'Could not write the settings: {e}'); self.warn.show(); return False
+        self.css.load_from_path(T.C + '/panel.css'); return False
+    def undo(self):
+        if self.past: self.now = self.past.pop(); self.later(); self.fill()
+    def reset(self): self.change({'name': 'Tokyo Night', 'colors': dict(T.ROLES), 'look': {'animations': True}})
+    def fill(self, controls=True):
+        """Show the theme in every control."""
+        self.values = T.values(self.now, self.base); self.filling = True; focus = self.get_focus()
+        for r, (b, e) in self.colours.items():
+            v = self.now['colors'][r]; b.set_rgba(rgba(v))
+            if e is not focus or e.get_text().lstrip('#').lower() != v: e.set_text('#' + v)
+        if controls:
+            for k, f in self.controls.items():
+                if k in self.values: f(self.values[k])
+        self.filling = False; self.undo_button.set_sensitive(bool(self.past))
+        w = T.warnings(self.now['colors']); self.warn.set_text('\n'.join(w)); self.warn.set_visible(bool(w))
+        for r in self.cards.get_children(): (r.get_style_context().add_class if r.theme['colors'] == self.now['colors'] else r.get_style_context().remove_class)('on')
+    @property
+    def base(self):
+        if not hasattr(self, '_base'): self._base = T.sync()
+        return self._base
+    def save(self):
+        name = self.name.get_text().strip(); k = T.slug(name)
+        if not k: self.name.grab_focus(); return
+        if k in T.themes() and not T.themes()[k]['mine']: self.warn.set_text('A built-in theme has that name; choose another.'); self.warn.show(); return
+        self.now = T.check({**self.now, 'name': name}); T.save(f'{T.MINE}/{k}.json', {**self.now, 'colors': {r: '#' + v for r, v in self.now['colors'].items()}})
+        self.name.set_text(''); self.fill_cards(); self.fill()
+    def delete(self, t): os.remove(t['file']); self.fill_cards(); self.fill()
+    def keep(self):
+        if self.timer: GLib.source_remove(self.timer); self.apply()
+        T.save(T.T + '/current.json', self.now); T.keep(); self.done = True; self.destroy()
+
+w = Builder(); w.apply()
+for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, s, w.close)
+try: Gtk.main()
+finally:
+    if not w.done: T.revert()

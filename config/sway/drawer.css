@@ -20,3 +20,15 @@ button.tile.sel { background: rgba(122,162,247,.20); border-color: rgba(122,162,
 scrollbar { background: transparent; border: none; } scrollbar slider { background: rgba(122,162,247,.40); border-radius: 6px; min-width: 5px; border: none; }
 tooltip, tooltip.background { background: rgba(26,27,38,.95); border: 1px solid rgba(122,162,247,.5); border-radius: 8px; }
 #side button, button.tile, #side button label, #search { transition: background-color 130ms ease-out, border-color 130ms ease-out, color 130ms ease-out; }
+/* The dock on floating workspaces */
+#dock, #buttons { background: transparent; }
+#dockrow { background: rgba(26,27,38,.90); border: 1px solid rgba(122,162,247,.55); border-radius: 14px; padding: 5px 8px; }
+#dockrow button { padding: 4px 6px 2px 6px; }
+#dockrow button:hover { background: rgba(192,202,245,.12); }
+#dockrow separator { background: rgba(122,162,247,.35); min-width: 1px; margin: 8px 3px; }
+#dockrow .on { background: #7aa2f7; border-radius: 2px; }
+#dockrow .dot { background: #c0caf5; border-radius: 2px; }
+#dockrow .away { background: #787c99; border-radius: 2px; }
+#dockmenu { background: rgba(26,27,38,.95); border: 1px solid rgba(122,162,247,.5); border-radius: 8px; padding: 4px; }
+#dockmenu menuitem { padding: 5px 10px; border-radius: 6px; color: #c0caf5; font-family: "JetBrainsMono Nerd Font"; font-size: 12px; }
+#dockmenu menuitem:hover { background: rgba(122,162,247,.25); }

@@ -1,0 +1,19 @@
+{
+ "name": "Everforest",
+ "colors": {
+  "bg": "#2d353b",
+  "surface": "#3d484d",
+  "overlay": "#56635f",
+  "muted": "#9da9a0",
+  "text": "#d3c6aa",
+  "accent": "#a7c080",
+  "red": "#e67e80",
+  "orange": "#e69875",
+  "yellow": "#dbbc7f",
+  "green": "#a7c080",
+  "teal": "#83c092",
+  "cyan": "#83c092",
+  "blue": "#7fbbb3",
+  "purple": "#d699b6"
+ }
+}

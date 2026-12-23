@@ -1,3 +1,3 @@
 /* The bar with soft colour changes; used while animations are on */
 @import url("waybar.css");
-#workspaces button, #custom-menu, #clock, #bluetooth, #network, #pulseaudio, #cpu, #battery, #custom-animations, #custom-dnd, #custom-power { transition: background-color 180ms ease-out, color 180ms ease-out; }
+#workspaces button, #custom-menu, #custom-layout, #clock, #bluetooth, #network, #pulseaudio, #cpu, #battery, #custom-animations, #custom-dnd, #custom-power { transition: background-color 180ms ease-out, color 180ms ease-out; }

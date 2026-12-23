@@ -40,3 +40,9 @@ scrollbar { background: transparent; border: none; } scrollbar slider { backgrou
 #panel scale slider { background: #c0caf5; border: none; box-shadow: none; border-radius: 99px; min-width: 14px; min-height: 14px; margin: -5px; }
 #panel scale:focus slider { background: #7dcfff; }
 #panel button, #panel button label, #panel .row, #panel entry, #panel scale slider { transition: background-color 130ms ease-out, border-color 130ms ease-out, color 130ms ease-out; }
+/* The Theme Builder, a normal window */
+#panel .row.card.on { background: rgba(122,162,247,.25); }
+#panel.builder { margin: 0; border: none; border-radius: 0; }
+#panel stackswitcher button { padding: 6px 16px; } #panel stackswitcher button:checked { background: rgba(122,162,247,.20); border-color: rgba(122,162,247,.60); }
+#panel combobox button { background: rgba(15,16,26,.6); border-color: rgba(122,162,247,.3); padding: 4px 10px; } #panel button.color { padding: 2px; min-width: 40px; }
+#panel button:disabled label { color: #565f89; }

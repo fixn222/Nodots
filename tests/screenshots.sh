@@ -13,11 +13,12 @@ podman restart -t 0 $n >/dev/null
 podman exec $n sh -c 'for b in sway btop; do setcap -r "$(command -v $b)" 2>/dev/null; done
     rm -rf /run/user/1000 /tmp/shots /run/dbus/pid; mkdir -p /run/dbus /run/user/1000 /tmp/shots; chown nodots /run/user/1000 /tmp/shots; chmod 700 /run/user/1000; dbus-daemon --system --fork'
 podman exec -d $n sh -c 'python3 /repo/tests/screenshots-mock.py >/tmp/mock.log 2>&1'
-podman exec -u nodots -e HOME=$home -e USER=nodots -w $home $n timeout 170 bash /repo/tests/screenshots-session.sh
+podman exec -u nodots -e HOME=$home -e USER=nodots -w $home $n timeout 230 bash /repo/tests/screenshots-session.sh
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; podman cp $n:/tmp/shots/. "$t"; mkdir -p "$out"
 for f in "$t"/*.png; do b=$(basename "$f" .png)
     case $b in   # cut the small things out, so they can be read
         panel-*|notification|osd-silenced) crop=(-gravity northeast -crop 760x640+0+0 +repage) ;;
+        dock) crop=(-gravity south -crop 760x240+0+0 +repage) ;;
         osd-volume) crop=(-gravity south -crop 1100x480+0+0 +repage) ;;
         menu-keybindings) crop=(-gravity center -crop 1100x1000+0+0 +repage) ;;
         menu-*|clipboard|scale|reminder) crop=(-gravity center -crop 1100x720+0+0 +repage) ;;

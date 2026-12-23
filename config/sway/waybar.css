@@ -8,10 +8,11 @@ window#waybar { background: transparent; color: #c0caf5; }
 #workspaces button.visible { color: #7aa2f7; background: rgba(122,162,247,.16); }
 #workspaces button.focused { color: #1a1b26; background: #7aa2f7; font-weight: bold; }
 #workspaces button.urgent { color: #1a1b26; background: #f7768e; }
+#custom-layout { color: #787c99; font-size: 14px; } #custom-layout.scroll { color: #7dcfff; } #custom-layout.float { color: #bb9af7; }
 #mode { color: #ff9e64; padding: 0 10px; }
 #clock { padding: 0 14px; font-weight: bold; }
-#custom-menu, #tray, #bluetooth, #network, #pulseaudio, #cpu, #battery, #custom-animations, #custom-dnd, #custom-power { padding: 0 9px; margin: 4px 1px; border-radius: 8px; }
-#custom-menu:hover, #bluetooth:hover, #network:hover, #pulseaudio:hover, #cpu:hover, #battery:hover, #custom-animations:hover, #custom-dnd:hover, #custom-power:hover, #clock:hover { background: rgba(192,202,245,.12); }
+#custom-menu, #custom-layout, #tray, #bluetooth, #network, #pulseaudio, #cpu, #battery, #custom-animations, #custom-dnd, #custom-power { padding: 0 9px; margin: 4px 1px; border-radius: 8px; }
+#custom-menu:hover, #custom-layout:hover, #bluetooth:hover, #network:hover, #pulseaudio:hover, #cpu:hover, #battery:hover, #custom-animations:hover, #custom-dnd:hover, #custom-power:hover, #clock:hover { background: rgba(192,202,245,.12); }
 #custom-menu { color: #7aa2f7; font-size: 14px; }
 #bluetooth { color: #7aa2f7; } #bluetooth.off, #bluetooth.disabled { color: #787c99; }
 #network { color: #7dcfff; } #network.disconnected { color: #f7768e; }

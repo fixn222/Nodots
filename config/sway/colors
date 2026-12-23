@@ -1,0 +1,4 @@
+# Colours for bin/do. match=1 repaints the built-in wallpapers in the theme's colours.
+bg=1a1b26
+accent=7aa2f7
+match=1

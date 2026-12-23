@@ -4,6 +4,7 @@ c=~/.config/sway; me=$c/bin/do
 state=${XDG_STATE_HOME:-$HOME/.local/state}/sway; mkdir -p "$state"
 pick()  { pkill -u "$UID" -x fuzzel && exit; local t; t=$(mktemp) && cat >"$t"; local n; n=$(grep -ac '' "$t"); [ "$n" -gt 12 ] && n=12
           fuzzel --config $c/fuzzel.ini --dmenu --lines "$n" "$@" <"$t"; n=$?; rm -f "$t"; return $n; }
+bg=1a1b26 accent=7aa2f7; . $c/colors
 I=~/.local/share/icons/TokyoNight-Sway/scalable/apps/tn-
 say()   { local i=$1; shift; notify-send -a sway -i "$I$i.svg" "$@"; }   # say <icon> <title> [text]
 icon()  { sed "s/\$/\x00icon\x1ftn-$1/"; }                                # give every menu row this icon
@@ -65,6 +66,7 @@ osd) # osd volume|mic|brightness raise|lower|+1|-1|mute. Uses SwayOSD, or a noti
 
 bar) # restart the bar so it matches a reloaded config
     pkill -u "$UID" -x waybar && sleep 0.3
+    pkill -u "$UID" -f "^tail .*/nodots-layout$"      # the old bar leaves this behind
     css=$c/waybar-motion.css; $me is animations || css=$c/waybar.css
     exec waybar -c $c/waybar.jsonc -s "$css" >/dev/null 2>&1 ;;
 apps) pkill -u "$UID" -f "^/usr/bin/python3 $c/bin/drawer" || exec /usr/bin/python3 $c/bin/drawer ;;
@@ -92,6 +94,21 @@ animations) # switch every animation on or off
 fade-windows) # start or stop the helper that fades new windows in
     pkill -u "$UID" -f "^/usr/bin/python3 $c/bin/fade-windows"
     $me is animations && setsid -f /usr/bin/python3 $c/bin/fade-windows >/dev/null 2>&1 ;;
+layouts) # start the helper behind the scrolling and floating workspaces; it comes back if it crashes
+    pkill -u "$UID" -f "^/usr/bin/python3 $c/bin/layouts"
+    setsid -f bash -c 'until /usr/bin/python3 "$0"; do sleep 1; done' $c/bin/layouts >/dev/null 2>&1 ;;
+layout) # layout [tile | scroll | float | next]: how this workspace arranges its windows; a menu without a name
+    n=$1
+    [ -n "$n" ] || n=$(printf 'Tiling\0icon\x1ftn-layout-tile\nScrolling\0icon\x1ftn-layout-scroll\nFloating\0icon\x1ftn-layout-float\n' | pick --prompt 'Layout  ')
+    case $n in Tiling) n=tile ;; Scrolling) n=scroll ;; Floating) n=float ;; '') exit ;; esac
+    swaymsg -q -t send_tick "layout $n" ;;
+autotile) # on | off: split windows along their longer side
+    pkill -u "$UID" -f '(^|/)autotil(ing|e)$'; [ "$1" = on ] || exit 0
+    if command -v autotiling >/dev/null; then setsid -f autotiling >/dev/null 2>&1; else setsid -f /usr/bin/python3 $c/bin/autotile >/dev/null 2>&1; fi ;;
+theme) # the Theme Builder, or: theme list | apply <name> | undo | reset
+    [ $# -gt 0 ] && exec /usr/bin/python3 $c/bin/theming.py "$@"
+    swaymsg -q '[title="^Theme Builder$"] focus' 2>/dev/null || exec /usr/bin/python3 $c/bin/theme-builder ;;
+theme-menu) t=$($me theme list | sed 's/^..//; s/  .*//' | icon theme | pick --prompt 'Theme  ') && [ -n "$t" ] && t=$($me theme apply "$t") && say theme "$t" ;;
 menu) exec $c/bin/menu "$@" ;;
 panel) exec /usr/bin/python3 $c/bin/panel "$@" ;;   # wifi | bluetooth | volume | notifications
 agents) exec $c/bin/agents ;;
@@ -159,12 +176,12 @@ reminders-clear) if [ -d /run/systemd/system ]; then systemctl --user stop 'remi
 shot)
     d=~/Pictures/Screenshots; mkdir -p "$d"; f=$d/$(date +%Y-%m-%d_%H-%M-%S).png
     if [ "$1" = full ]; then grim -o "$(output .name)" "$f"
-    else g=$(slurp -b 1a1b2699 -c 7aa2f7ff -s 7aa2f722 -w 2) || exit; grim -g "$g" "$f"; fi &&
+    else g=$(slurp -b ${bg}99 -c ${accent}ff -s ${accent}22 -w 2) || exit; grim -g "$g" "$f"; fi &&
         wl-copy -t image/png <"$f" && notify-send -a sway -i "$f" 'Screenshot saved and copied' "${f/#$HOME/\~}" ;;
 record)
     if pkill -INT -u "$UID" -x wf-recorder; then say record 'Recording saved' '~/Videos/Recordings'; exit; fi
     d=~/Videos/Recordings; mkdir -p "$d"
-    g=$(slurp -b 1a1b2699 -c 7aa2f7ff -s 7aa2f722 -w 2) || exit
+    g=$(slurp -b ${bg}99 -c ${accent}ff -s ${accent}22 -w 2) || exit
     say record -t 2000 'Recording' 'Press Alt+Print again to stop'; sleep 2.3
     exec wf-recorder -r 30 -g "$g" -c libx264 -p preset=veryfast -f "$d/$(date +%Y-%m-%d_%H-%M-%S).mp4" >/dev/null 2>&1 ;;
 color)
@@ -172,7 +189,7 @@ color)
     h=$(grim -g "$p" -t ppm - | $im - -format '%[hex:p{0,0}]' info:-) && h="#${h:0:6}"
     printf %s "$h" | wl-copy && say color "Color $h" Copied ;;
 ocr)
-    g=$(slurp -b 1a1b2699 -c 7aa2f7ff -s 7aa2f722 -w 2) || exit
+    g=$(slurp -b ${bg}99 -c ${accent}ff -s ${accent}22 -w 2) || exit
     t=$(grim -g "$g" - | $im - -resize 200% png:- | tesseract - - 2>/dev/null)
     [ -n "${t//[[:space:]]/}" ] && printf %s "$t" | wl-copy && say ocr 'Text copied' "$t" || say ocr 'No text found' ;;
 
@@ -233,18 +250,20 @@ bluetooth)
     fi
     exec $me panel bluetooth ;;
 
-wallpaper) # your own pictures go in ~/Pictures/Wallpapers
+wallpaper) # next | restore; your own pictures go in ~/Pictures/Wallpapers
+    exec 9>"$state/wallpaper.lock"; flock 9      # one at a time
     f=$state/wallpaper; now=$(cat "$f" 2>/dev/null)
     if [ "$1" = next ] || [ ! -f "$now" ]; then
         mapfile -t all < <(find $c/backgrounds ~/Pictures/Wallpapers -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \) 2>/dev/null | sort)
         i=0; for k in "${!all[@]}"; do [ "${all[k]}" = "$now" ] && i=$(( (k+1) % ${#all[@]} )); done
         now=${all[i]}; printf '%s\n' "$now" >"$f"
     fi
+    now=$(/usr/bin/python3 $c/bin/theming.py wallpaper "$now")
     # a soft, darker copy for the lock screen
     [ "$state/lock.png" -nt "$f" ] || $im "$now" -resize '1920x1080^' -gravity center -extent 1920x1080 -resize 10% -blur 0x3 -resize 1000% \
-        -fill '#1a1b26' -colorize 40 "PNG24:$state/lock.png" &
+        -fill "#$bg" -colorize 40 "PNG24:$state/lock.png" 9>&- &
     old=$(pgrep -u "$UID" -x swaybg)
-    swaybg -c 1a1b26 ${now:+-i "$now"} -m fill >/dev/null 2>&1 &
+    swaybg -c $bg ${now:+-i "$now"} -m fill >/dev/null 2>&1 9>&- &
     [ -n "$old" ] && sleep 0.4 && kill $old ;;
 *) echo "do: unknown action '$a'" >&2; exit 1 ;;
 esac

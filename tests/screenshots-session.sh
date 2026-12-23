@@ -47,13 +47,23 @@ notify-send -a Calendar -i "$I-time.svg" 'Stand-up in 10 minutes' 'Room 2, or jo
 sleep .8; pic notification; quiet; panel notifications
 $D osd volume raise; sleep .5; pic osd-volume; sleep 2; $D dnd; sleep .6; pic osd-silenced; sleep 2; $D dnd; quiet
 
-$T nvim -R $S/waybar.css & sleep 1.5; $T btop & sleep 2; swaymsg -q focus left; sleep .5; $T sh -c "cd $S; eza --icons --tree --level=2 -I 'agents|bin|__pycache__'; sleep 90" & sleep 3
+$T nvim -R $S/waybar.css & sleep 1.5; $T -T btop -o locked-title=yes btop & sleep 2; swaymsg -q focus left; sleep .5; $T sh -c "cd $S; eza --icons --tree --level=2 -I 'agents|bin|__pycache__'; sleep 90" & sleep 3
 pic desktop
 echo '10,50 940x500' >~/fake/area; $D ocr; sleep 2.5; pic copy-text-from-screen; quiet
 echo '53,31 1x1' >~/fake/area; $D color; sleep 1; pic color-picker; quiet
 echo '10,50 940x500' >~/fake/area; $D shot; sleep 1; pic screenshot-tool; quiet
 $D record & sleep 1; pic screen-recording; sleep 4; $D record; quiet
 $D console >/dev/null 2>&1; sleep 2; pic drop-down-terminal; swaymsg -q '[app_id="^sway-console$"] kill'; sleep .6
-$D pop; sleep .8; pic floating-window; $D pop
+$D pop; sleep .8; pic floating-window; $D pop; sleep .5
+$D theme >/dev/null 2>&1 & sleep 3; pic theme-builder; pkill -f bin/theme-builder; sleep 1.5
+nautilus --new-window $S/backgrounds >/dev/null 2>&1 & sleep 4
+run()   { swaymsg -q -t send_tick "layout run $1"; sleep .5; }
+$D layout scroll; sleep 2; run 'layout toggle splith splitv tabbed'; run 'focus left'; quiet; pic layout-scrolling
+$D layout float; sleep 3
+box()   { swaymsg -q "[$1] focus; [$1] resize set width $4 px height $5 px; [$1] move absolute position $2 px $3 px"; }
+for t in $(swaymsg -t get_tree | jq '[..|objects|select(.pid and .app_id=="foot" and .name!="btop")|.id][]'); do swaymsg -q -t send_tick "layout min $t"; sleep .4; done
+box 'app_id="^org.gnome.Nautilus$"' 60 100 960 600; box 'app_id="^foot$" title="btop"' 900 330 960 620; sleep 1.5; quiet; pic layout-floating
+swaymsg -q -t send_tick "layout min $(swaymsg -t get_tree | jq '[..|objects|select(.pid and .app_id=="org.gnome.Nautilus")][0].id')"; sleep 1; pic dock
+$D layout tile; sleep 1; quiet
 swaymsg -q '[all] kill'; sleep .5
 $D lock; sleep 2; pic lock-screen

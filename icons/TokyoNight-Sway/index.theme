@@ -2,7 +2,7 @@
 Name=TokyoNight-Sway
 Comment=Menu icons over Papirus
 Inherits=Papirus-Dark,Adwaita,hicolor
-Directories=scalable/apps
+Directories=scalable/apps,scalable/places
 
 [scalable/apps]
 Size=48
@@ -10,3 +10,10 @@ MinSize=8
 MaxSize=512
 Type=Scalable
 Context=Applications
+
+[scalable/places]
+Size=64
+MinSize=8
+MaxSize=512
+Type=Scalable
+Context=Places

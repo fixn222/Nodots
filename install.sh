@@ -94,12 +94,13 @@ if [ -z "$dry" ] && [ ! -f "$conf/sway/local.conf" ]; then
 # output eDP-1 scale 1.25
 # input type:keyboard xkb_layout de}" >"$conf/sway/local.conf"
 fi
-for f in foot/foot.ini mako/config fish/config.fish fish/conf.d/tokyonight.fish fish/functions/y.fish \
+for f in foot/foot.ini mako/config fish/config.fish fish/conf.d/tokyonight.fish fish/functions/y.fish fish/functions/theme.fish \
     gtk-3.0/gtk.css gtk-3.0/settings.ini gtk-4.0/gtk.css gtk-4.0/settings.ini starship.toml; do put "$here/config/$f" "$conf/$f"; done
 # foot renamed its colour settings and refuses to start with names it does not know; older versions need the old ones.
 foot_ini=$conf/foot/foot.ini
 if [ -z "$dry" ] && command -v foot >/dev/null && ! foot --check-config -c "$foot_ini" >/dev/null 2>&1; then
     cp "$foot_ini" "$foot_ini.new"
+    if foot --check-config -c "$foot_ini" 2>&1 | grep -q resize-by-cells; then sed -i '/^resize-by-cells=/d' "$foot_ini"; fi
     sed -i 's/^\[colors-dark\]/[colors]/' "$foot_ini"
     foot --check-config -c "$foot_ini" >/dev/null 2>&1 || sed -i -e 's/^cursor=/color=/' -e 's/^\[colors\]/[cursor]/' -e '/^color=/a [colors]' "$foot_ini"
     if foot --check-config -c "$foot_ini" >/dev/null 2>&1; then echo "  Terminal colours: using the names your foot version knows"
@@ -108,6 +109,8 @@ if [ -z "$dry" ] && command -v foot >/dev/null && ! foot --check-config -c "$foo
 fi
 put "$here/icons/TokyoNight-Sway" "$data/icons/TokyoNight-Sway"
 [ -z "$dry" ] && mkdir -p "$HOME/Pictures/Wallpapers"
+# Put your theme back on the new files.
+if [ -z "$dry" ] && [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/sway/theme/current.json" ]; then /usr/bin/python3 "$conf/sway/bin/theming.py" reapply || warn "could not put your theme back; run: ~/.config/sway/bin/do theme reapply"; fi
 
 if [ -n "$downloads" ]; then
     step "Font, cursor and GTK theme"
