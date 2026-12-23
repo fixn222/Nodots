@@ -21,6 +21,7 @@ ICONS = {  # name: (glyph, colour)
  'audio-off': ('volume_off', R), 'mic': ('microphone', P), 'mic-off': ('microphone_off', R), 'speaker': ('speaker', G), 'headphones': ('headphones', C),
  'agents': ('robot', P), 'cube': ('cube_outline', C), 'shader': ('creation', P), 'model': ('shape', O), 'ui': ('view_dashboard', B), 'web': ('web', C),
  'stack': ('layers', G), 'api': ('api', Y), 'review': ('magnify', B), 'bug': ('bug', R), 'test': ('test_tube', G), 'docs': ('book_open_variant', T), 'theme': ('format_paint', P), 'project': ('folder', B),
+ 'layout-tile': ('view_dashboard', B), 'layout-scroll': ('view_carousel', C), 'layout-float': ('window_restore', P),
  'time': ('clock', B), 'battery': ('battery', G), 'weather': ('weather_partly_cloudy', C), 'reminder': ('alarm', O),
  'windows': ('window_restore', B), 'workspaces': ('view_grid', P), 'media': ('music', G), 'notify': ('bell', Y), 'info': ('information', B),
  'cat-all': ('apps', B), 'cat-internet': ('web', C), 'cat-development': ('code_tags', G), 'cat-office': ('file_document', Y), 'cat-graphics': ('brush', P),
@@ -39,5 +40,6 @@ for name, (glyph, col) in ICONS.items():
           f'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect x="2" y="2" width="44" height="44" rx="12" '
           f'fill="{tile}" fill-opacity="{op}"/><path fill="{ink}" d="{p.getCommands()}"/></svg>\n')
 open(root + '/index.theme', 'w').write('[Icon Theme]\nName=TokyoNight-Sway\nComment=Menu icons over Papirus\nInherits=Papirus-Dark,Adwaita,hicolor\n'
-  'Directories=scalable/apps\n\n[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Applications\n')
+  'Directories=scalable/apps,scalable/places\n\n[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Applications\n'
+  '\n[scalable/places]\nSize=64\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Places\n')
 print(len(ICONS), 'icons')

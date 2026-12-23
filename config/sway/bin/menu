@@ -6,7 +6,7 @@ C = os.path.expanduser('~/.config/sway'); DO = C + '/bin/do'
 MENUS = {
  'root': [('Apps', 'apps', 'do apps'), ('Agents', 'agents', 'do agents'), ('Notifications', 'notify', 'do panel notifications'), ('Appearance', 'appearance', 'menu appearance'), ('Capture', 'capture', 'menu capture'), ('Toggle', 'toggle', 'menu toggle'),
           ('Hardware', 'hardware', 'menu hardware'), ('Keybindings', 'keys', 'do keys'), ('System', 'system', 'menu system')],
- 'appearance': [('Next background', 'wallpaper', 'do wallpaper next'), ('Display scale', 'scale', 'do scale-menu'), ('Window transparency', 'opacity', 'do opacity'),
+ 'appearance': [('Theme builder', 'theme', 'do theme'), ('Workspace layout', 'layout-scroll', 'do layout'), ('Choose a theme', 'appearance', 'do theme-menu'), ('Next background', 'wallpaper', 'do wallpaper next'), ('Display scale', 'scale', 'do scale-menu'), ('Window transparency', 'opacity', 'do opacity'),
           ('Edit Sway config', 'edit', 'do term nvim ' + C + '/config'), ('Edit hidden apps', 'apps', 'do term nvim ' + C + '/hidden-apps'), ('Reload Sway config', 'reload', 'swaymsg reload')],
  'capture': [('Screenshot area', 'shot', 'do shot'), ('Screenshot whole screen', 'shot-full', 'do shot full'), ('Record screen', 'record', 'do record', 'do is recording'),
           ('Copy text from screen', 'ocr', 'do ocr'), ('Color picker', 'color', 'do color')],

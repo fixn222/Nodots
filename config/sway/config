@@ -8,19 +8,8 @@ set $web $do web
 # Your own monitor, keyboard and other per-computer settings; the installer never replaces this file.
 include ~/.config/sway/local.conf
 
-### Look (Tokyo Night, see-through). The last two digits of a colour are its opacity.
-font pango:JetBrainsMono Nerd Font 10
-default_border pixel 2
-default_floating_border pixel 2
-gaps inner 10
-gaps outer 4
-focus_follows_mouse yes
-titlebar_padding 10 4
-#                       border  bg      text    indicator child
-client.focused          #7aa2f7dd #7aa2f7dd #1a1b26 #7aa2f7dd #7aa2f7dd
-client.focused_inactive #41486899 #24283bcc #c0caf5 #41486899 #41486899
-client.unfocused        #41486866 #1a1b26aa #a9b1d6 #41486866 #41486866
-client.urgent           #f7768e #f7768e #1a1b26 #f7768e #f7768e
+# Colours, gaps, borders, layout and focus; the Theme Builder changes this file.
+include ~/.config/sway/theme.conf
 seat * xcursor_theme Bibata-Modern-Classic 24
 
 ### Devices
@@ -36,8 +25,11 @@ input type:touchpad {
     click_method clickfinger
     scroll_factor 0.4
 }
-bindgesture swipe:3:left workspace next_on_output
-bindgesture swipe:3:right workspace prev_on_output
+# Sideways: next workspace, or the next column on a scrolling one. Up and down: always workspaces.
+bindgesture swipe:3:left exec swaymsg -q -t send_tick 'layout swipe right'
+bindgesture swipe:3:right exec swaymsg -q -t send_tick 'layout swipe left'
+bindgesture swipe:3:up workspace next_on_output
+bindgesture swipe:3:down workspace prev_on_output
 
 ### Startup
 # the wallpaper is handled by bin/do
@@ -45,12 +37,13 @@ swaybg_command -
 exec ~/.config/sway/bin/session
 exec_always ~/.config/sway/bin/do bar
 exec_always ~/.config/sway/bin/do fade-windows
+exec_always ~/.config/sway/bin/do layouts
 exec_always ~/.config/sway/bin/do wallpaper restore
 
 ### Windows that should float
 for_window [app_id="^sway-float$"] floating enable, resize set 900 600, move position center
 for_window [app_id="^sway-console$"] floating enable, resize set 90 ppt 60 ppt, move position center
-for_window [app_id="(?i)^(org.gnome.Calculator|org.gnome.Characters|org.pulseaudio.pavucontrol|pavucontrol|lxpolkit)$"] floating enable
+for_window [title="^Theme Builder$"] floating enable, resize set width 500 px height 80 ppt, move position center
 for_window [title="(?i)^picture.in.picture$"] floating enable, sticky enable
 
 ### Apps
@@ -133,6 +126,8 @@ bindsym $mod+Ctrl+e exec gnome-characters
 ## Next background
 bindsym $mod+Ctrl+space $do wallpaper next
 bindsym $mod+Ctrl+w $do wallpaper next
+## Choose a theme
+bindsym $mod+Shift+Ctrl+space $do theme-menu
 ## Toggle top bar
 bindsym $mod+Shift+space exec pkill -USR1 -u $USER -x waybar
 ## Lock system
@@ -203,6 +198,7 @@ bindsym $mod+Print $do color
 bindsym $mod+Ctrl+Print $do ocr
 
 ### Windows
+# "nop layout ..." goes to bin/layouts: the plain Sway command on a tiling workspace, its closest match on a scrolling or floating one.
 ## Close window
 bindsym $mod+w kill
 bindsym $mod+q kill
@@ -211,49 +207,49 @@ bindsym Ctrl+$alt+Delete [all] kill
 ## Toggle window split
 bindsym $mod+j layout toggle split
 ## Toggle floating/tiling
-bindsym $mod+t floating toggle
+bindsym $mod+t nop layout floating toggle
 ## Full screen
 bindsym $mod+f fullscreen toggle
 ## Full width (keeps the bar)
-bindsym $mod+$alt+f $do max
-bindsym $mod+Ctrl+f $do max
+bindsym $mod+$alt+f nop layout $do max
+bindsym $mod+Ctrl+f nop layout $do max
 ## Pop window out (float & pin)
 bindsym $mod+o $do pop
-## Cycle layout
-bindsym $mod+l layout toggle splith splitv tabbed
+## Cycle layout (column width when scrolling)
+bindsym $mod+l nop layout layout toggle splith splitv tabbed
 ## Toggle window transparency
 bindsym $mod+BackSpace $do opacity
 ## Toggle window gaps
-bindsym $mod+Shift+BackSpace gaps inner current toggle 10, gaps outer current toggle 4
+bindsym $mod+Shift+BackSpace gaps inner current toggle $gaps_inner, gaps outer current toggle $gaps_outer
 ## Focus left / right / up / down
-bindsym $mod+Left focus left
-bindsym $mod+Right focus right
-bindsym $mod+Up focus up
-bindsym $mod+Down focus down
+bindsym $mod+Left nop layout focus left
+bindsym $mod+Right nop layout focus right
+bindsym $mod+Up nop layout focus up
+bindsym $mod+Down nop layout focus down
 ## Move window left / right / up / down
-bindsym $mod+Shift+Left move left
-bindsym $mod+Shift+Right move right
-bindsym $mod+Shift+Up move up
-bindsym $mod+Shift+Down move down
+bindsym $mod+Shift+Left nop layout move left
+bindsym $mod+Shift+Right nop layout move right
+bindsym $mod+Shift+Up nop layout move up
+bindsym $mod+Shift+Down nop layout move down
 ## Next / previous window
-bindsym $alt+Tab focus next
-bindsym $alt+Shift+Tab focus prev
+bindsym $alt+Tab nop layout focus next
+bindsym $alt+Shift+Tab nop layout focus prev
 ## Narrower / wider
-bindsym $mod+minus resize shrink width 100 px
-bindsym $mod+equal resize grow width 100 px
+bindsym $mod+minus nop layout resize shrink width 100 px
+bindsym $mod+equal nop layout resize grow width 100 px
 ## Shorter / taller
-bindsym $mod+Shift+minus resize shrink height 100 px
-bindsym $mod+Shift+equal resize grow height 100 px
+bindsym $mod+Shift+minus nop layout resize shrink height 100 px
+bindsym $mod+Shift+equal nop layout resize grow height 100 px
 ## Narrower / wider (a little)
-bindsym $mod+$alt+minus resize shrink width 25 px
-bindsym $mod+$alt+equal resize grow width 25 px
-bindsym $mod+Shift+$alt+minus resize shrink height 25 px
-bindsym $mod+Shift+$alt+equal resize grow height 25 px
+bindsym $mod+$alt+minus nop layout resize shrink width 25 px
+bindsym $mod+$alt+equal nop layout resize grow width 25 px
+bindsym $mod+Shift+$alt+minus nop layout resize shrink height 25 px
+bindsym $mod+Shift+$alt+equal nop layout resize grow height 25 px
 ## Narrower / wider (a lot)
-bindsym $mod+Ctrl+minus resize shrink width 300 px
-bindsym $mod+Ctrl+equal resize grow width 300 px
-bindsym $mod+Ctrl+Shift+minus resize shrink height 300 px
-bindsym $mod+Ctrl+Shift+equal resize grow height 300 px
+bindsym $mod+Ctrl+minus nop layout resize shrink width 300 px
+bindsym $mod+Ctrl+equal nop layout resize grow width 300 px
+bindsym $mod+Ctrl+Shift+minus nop layout resize shrink height 300 px
+bindsym $mod+Ctrl+Shift+equal nop layout resize grow height 300 px
 # Super + left drag moves a window, Super + right drag resizes it
 floating_modifier $mod normal
 tiling_drag enable
@@ -262,15 +258,15 @@ tiling_drag enable
 ## Toggle window grouping
 bindsym $mod+g layout toggle tabbed split
 ## Move window into group on left / right / top / bottom
-bindsym $mod+$alt+Left move left
-bindsym $mod+$alt+Right move right
-bindsym $mod+$alt+Up move up
-bindsym $mod+$alt+Down move down
+bindsym $mod+$alt+Left nop layout stack move left
+bindsym $mod+$alt+Right nop layout stack move right
+bindsym $mod+$alt+Up nop layout stack move up
+bindsym $mod+$alt+Down nop layout stack move down
 ## Next / previous window in group
-bindsym $mod+$alt+Tab focus next sibling
-bindsym $mod+$alt+Shift+Tab focus prev sibling
-bindsym $mod+Ctrl+Right focus next sibling
-bindsym $mod+Ctrl+Left focus prev sibling
+bindsym $mod+$alt+Tab nop layout focus next sibling
+bindsym $mod+$alt+Shift+Tab nop layout focus prev sibling
+bindsym $mod+Ctrl+Right nop layout focus next sibling
+bindsym $mod+Ctrl+Left nop layout focus prev sibling
 
 ### Scratchpad and console
 ## Toggle scratchpad
@@ -278,7 +274,7 @@ bindsym $mod+s scratchpad show
 ## Move window to scratchpad
 bindsym $mod+$alt+s move scratchpad
 ## Minimize window (Super+S brings it back)
-bindsym $mod+m move scratchpad
+bindsym $mod+m nop layout move scratchpad
 ## Toggle drop-down console
 bindsym $mod+grave $do console
 
@@ -328,6 +324,10 @@ bindsym $mod+Tab workspace next_on_output
 bindsym $mod+Shift+Tab workspace prev_on_output
 bindsym --whole-window $mod+button5 workspace next_on_output
 bindsym --whole-window $mod+button4 workspace prev_on_output
+bindsym --whole-window $mod+Shift+button5 nop layout strip right
+bindsym --whole-window $mod+Shift+button4 nop layout strip left
+## Change layout: tiling, scrolling, floating
+bindsym $mod+Shift+l exec swaymsg -q -t send_tick 'layout next'
 ## Former workspace
 bindsym $mod+Ctrl+Tab workspace back_and_forth
 

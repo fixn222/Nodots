@@ -15,6 +15,20 @@ The networks, devices and notifications in these pictures are made-up examples. 
 </tr>
 </table>
 
+## Layouts
+
+Click the number of the workspace you are on, or press Super+Shift+L, to switch it between **tiling**, **scrolling** columns like niri and **floating** windows like GNOME. [How it works](../README.md#layouts)
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="layout-scrolling.jpg" alt="Scrolling"><br><b>Scrolling</b><br>Full-height columns on a strip that runs past the screen.</td>
+<td width="50%" valign="top"><img src="layout-floating.jpg" alt="Floating"><br><b>Floating</b><br>Loose windows with minimise, maximise and close buttons, and a dock.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="dock.jpg" alt="Dock"><br><b>Dock</b><br>Every running app. Minimised ones are faded; the last button opens all apps.</td>
+</tr>
+</table>
+
 ## Menus
 
 <table>
@@ -33,6 +47,14 @@ The networks, devices and notifications in these pictures are made-up examples. 
 <tr>
 <td width="50%" valign="top"><img src="menu-hardware.jpg" alt="Hardware"><br><b>Hardware</b><br>Super+Ctrl+H.</td>
 <td width="50%" valign="top"><img src="menu-agents.jpg" alt="Agents"><br><b>Agents</b><br>Super+Alt+A. Start an AI coding tool in a project with a ready-made role.</td>
+</tr>
+</table>
+
+## Themes
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="theme-builder.jpg" alt="Theme builder"><br><b>Theme builder</b><br>Super+Space, Appearance. Change colours, style and windows, and see it at once.</td>
 </tr>
 </table>
 

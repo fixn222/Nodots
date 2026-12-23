@@ -1,0 +1,135 @@
+#!/usr/bin/python3
+"""What a floating workspace adds to the screen: the dock, and the clickable part of the title bar buttons.
+bin/layouts starts it and sends one line of JSON per change; clicks go back as "layout ..." ticks. Sway draws the buttons
+themselves as part of the title, so they never lag behind a window; the surfaces here are see-through until hovered."""
+import json, os, subprocess, sys
+import gi
+gi.require_version('Gdk', '3.0'); gi.require_version('Gtk', '3.0'); gi.require_version('GtkLayerShell', '0.1')
+import cairo, i3ipc
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell as Layer
+from applist import C
+ICON = 38; sway = i3ipc.Connection()
+def tick(*what): sway.send_tick('layout ' + ' '.join(map(str, what)))
+def monitor(o):
+    d = Gdk.Display.get_default(); all_ = [d.get_monitor(i) for i in range(d.get_n_monitors())]
+    return next((m for m in all_ if (m.get_geometry().x, m.get_geometry().y) == (o[0], o[1])), all_[0] if all_ else None)
+def surface(name, o, *edges):
+    w = Gtk.Window(name=name); Layer.init_for_window(w); Layer.set_namespace(w, 'nodots-' + name); Layer.set_layer(w, Layer.Layer.TOP); Layer.set_exclusive_zone(w, -1)
+    m = monitor(o)
+    if m: Layer.set_monitor(w, m)
+    for e in edges: Layer.set_anchor(w, e, True)
+    w.set_visual(w.get_screen().get_rgba_visual()); w.set_app_paintable(True); return w
+
+# ---- title bar buttons
+class Buttons:
+    """Over the three buttons of one window. z: id, screen, x, y, height, [middle of each button], [is it uncovered]"""
+    HALF = 16
+    def __init__(self, z):
+        self.over = self.down = None; self.z = None; self.screen = z['out']; self.w = surface('buttons', z['out'], Layer.Edge.TOP, Layer.Edge.LEFT)
+        self.area = Gtk.DrawingArea(); self.w.add(self.area)
+        self.w.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK)
+        self.w.connect('motion-notify-event', lambda _, e: self.hover(self.at(e))); self.w.connect('enter-notify-event', lambda _, e: self.hover(self.at(e))); self.w.connect('leave-notify-event', lambda *_: self.hover(None))
+        self.w.connect('button-press-event', self.press); self.w.connect('button-release-event', self.release); self.w.connect('draw', self.draw); self.set(z)
+    def set(self, z):
+        if z == self.z: return
+        self.z = z; self.x0 = z['mid'][0] - self.HALF; width = z['mid'][-1] + self.HALF - self.x0
+        self.area.set_size_request(width, z['h']); self.w.resize(width, z['h'])
+        Layer.set_margin(self.w, Layer.Edge.LEFT, self.x0 - z['out'][0]); Layer.set_margin(self.w, Layer.Edge.TOP, z['y'] - z['out'][1])
+        self.region = cairo.Region([cairo.RectangleInt(m - self.HALF - self.x0, 0, 2 * self.HALF, z['h']) for m, ok in zip(z['mid'], z['free']) if ok])
+        self.w.show_all(); self.w.input_shape_combine_region(self.region); self.w.queue_draw()
+    def at(self, e): return next((k for k, m in enumerate(self.z['mid']) if abs(e.x + self.x0 - m) <= self.HALF and 0 <= e.y <= self.z['h'] and self.z['free'][k]), None)
+    def hover(self, k):
+        if k != self.over: self.over = k; self.w.queue_draw()
+    def press(self, _, e): self.down = self.at(e) if e.button == 1 else None
+    def release(self, _, e):
+        k, self.down = self.down, None
+        if e.button == 1 and k is not None and k == self.at(e): tick(('min', 'max', 'close')[k], self.z['id'])
+    def draw(self, _, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE); cr.set_source_rgba(0, 0, 0, 0); cr.paint(); cr.set_operator(cairo.OPERATOR_OVER)
+        if self.over is None: return True
+        r = min(self.z['h'], 2 * self.HALF) / 2 - 2; cr.arc(self.z['mid'][self.over] - self.x0, self.z['h'] / 2, r, 0, 7)
+        cr.set_source_rgba(*((.97, .3, .4, .6) if self.over == 2 else (1, 1, 1, .28))); cr.fill(); return True
+
+# ---- dock
+known = {}
+def find(key):
+    """The installed app behind a window: (app or None, icon)."""
+    if key in known: return known[key]
+    k = key.lower(); best = None; rank = 9
+    for a in Gio.AppInfo.get_all():
+        i = (a.get_id() or '').lower().removesuffix('.desktop'); exe = os.path.basename(a.get_executable() or '').lower()
+        r = 0 if i == k else 1 if (a.get_startup_wm_class() or '').lower() == k else 2 if i.split('.')[-1] == k else 3 if exe == k else 4 if k.startswith((exe or '\0') + '-') else 9      # the last: web apps of a browser
+        if r < rank or r == rank < 9 and a.should_show() and not best.should_show(): best, rank = a, r
+    theme = Gtk.IconTheme.get_default(); icon = best.get_icon() if best else None
+    if not icon: icon = Gio.ThemedIcon.new(next((n for n in (key, k, k.split('.')[-1], k.split('-')[0]) if n and theme.has_icon(n)), 'application-x-executable'))
+    if best: known[key] = best, icon      # an unknown app may be installed properly later
+    return best, icon
+def launch(app):
+    # Through Sway, so that the app is not a child of the dock and outlives it.
+    if app.get_boolean('Terminal') or os.path.basename(app.get_executable() or '') == 'foot':
+        cmd = [w for w in app.get_commandline().split() if not w.startswith('%')]; subprocess.Popen(['setsid', '-f', C + '/bin/do', 'term'] + (cmd if app.get_boolean('Terminal') else []))
+    else: app.launch([], None)
+class Dock:
+    def __init__(self, out):
+        self.out = out; self.data = None; self.menu = None; self.w = surface('dock', out['box'], Layer.Edge.BOTTOM); Layer.set_margin(self.w, Layer.Edge.BOTTOM, 8)
+        self.row = Gtk.Box(spacing=4, name='dockrow'); self.w.add(self.row)
+    def set(self, apps):
+        if apps == self.data: return
+        self.data = apps
+        for c in self.row.get_children(): c.destroy()
+        for a in apps: self.row.pack_start(self.item(a), False, False, 0)
+        if apps: self.row.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
+        b = self.button(Gio.ThemedIcon.new('tn-apps'), []); b.connect('clicked', lambda _: subprocess.Popen(['setsid', '-f', C + '/bin/do', 'apps'])); self.row.pack_start(b, False, False, 0)
+        self.row.show_all(); self.w.resize(1, 1); self.w.show_all()
+    def button(self, icon, dots):      # without a tooltip, which would cover the dock
+        b = Gtk.Button(can_focus=False); box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3); img = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DIALOG); img.set_pixel_size(ICON)
+        line = Gtk.Box(spacing=3, halign=Gtk.Align.CENTER); line.set_size_request(-1, 4)
+        for d in dots: dot = Gtk.Box(); dot.get_style_context().add_class(d); dot.set_size_request(12 if d == 'on' else 4, 4); line.pack_start(dot, False, False, 0)
+        box.pack_start(img, False, False, 0); box.pack_start(line, False, False, 0); b.add(box); b.set_size_request(52, -1); return b
+    def item(self, a):
+        app, icon = find(a['key']); wins = a['wins']
+        b = self.button(icon, ['on' if w['focus'] else 'away' if w['away'] else 'dot' for w in wins[:4]])
+        if all(w['away'] for w in wins): b.get_child().get_children()[0].set_opacity(.55)
+        out = self.out['name']
+        def press(_, e):
+            if e.button == 2 and app: launch(app); return True
+            if e.button == 3: self.popup(a, app, e); return True
+        def click(_):
+            i = next((k for k, w in enumerate(wins) if w['focus']), None)      # several windows: go round them
+            tick('open', wins[0 if i is None else (i + 1) % len(wins)]['id'], out)
+        b.connect('button-press-event', press); b.connect('clicked', click); return b
+    def popup(self, a, app, e):
+        m = self.menu = Gtk.Menu(name='dockmenu'); m.attach_to_widget(self.w, None); out = self.out['name']
+        def add(text, f): i = Gtk.MenuItem(label=text); i.connect('activate', lambda _: f()); m.append(i)
+        for w in a['wins']: add(w['title'][:50] or a['key'], lambda w=w: tick('show', w['id'], out))
+        m.append(Gtk.SeparatorMenuItem())
+        if app: add('New window', lambda: launch(app))
+        add('Close' if len(a['wins']) == 1 else 'Close all', lambda: [tick('close', w['id']) for w in a['wins']]); m.show_all(); m.popup_at_pointer(e)
+
+buttons, docks = {}, {}
+def show(state):
+    for i in [i for i in buttons if not any(z['id'] == i and z['out'] == buttons[i].screen for z in state['zones'])]: buttons.pop(i).w.destroy()
+    for z in state['zones']:
+        if z['id'] in buttons: buttons[z['id']].set(z)
+        else: buttons[z['id']] = Buttons(z)
+    want = {json.dumps(d): d for d in state['docks']}
+    for k in [k for k in docks if k not in want]: docks.pop(k).w.destroy()
+    for k, d in want.items():
+        if k not in docks: docks[k] = Dock(d)
+        docks[k].set(state['apps'])
+buf = b''; last = None
+def read(fd, _):
+    global buf, last
+    got = os.read(fd, 1 << 16)
+    if not got: Gtk.main_quit(); return False
+    *lines, buf = (buf + got).split(b'\n')
+    if lines: last = json.loads(lines[-1]); show(last)      # only the newest matters
+    return True
+def again(*_):      # a monitor came or went
+    for d in (buttons, docks):
+        while d: d.popitem()[1].w.destroy()
+    if last: GLib.timeout_add(300, lambda: show(last) or False)
+s = Gtk.Settings.get_default(); s.set_property('gtk-icon-theme-name', 'TokyoNight-Sway')
+css = Gtk.CssProvider(); css.load_from_path(C + '/drawer.css'); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+for sig in ('monitor-added', 'monitor-removed'): Gdk.Display.get_default().connect(sig, again)
+GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP, read); Gtk.main()

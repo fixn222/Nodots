@@ -1,7 +1,7 @@
 {
   "layer": "top", "position": "top", "height": 34, "spacing": 0, "margin-top": 6, "margin-left": 9, "margin-right": 9,
   "reload_style_on_change": false,
-  "modules-left": ["custom/menu", "sway/workspaces", "sway/mode"],
+  "modules-left": ["custom/menu", "sway/workspaces", "custom/layout", "sway/mode"],
   "modules-center": ["clock"],
   "modules-right": ["tray", "bluetooth", "network", "pulseaudio", "cpu", "battery", "custom/animations", "custom/dnd", "custom/power"],
   "custom/menu": { "format": "\udb80\udc3b", "tooltip": false, "on-click": "~/.config/sway/bin/do menu" },
@@ -10,8 +10,10 @@
   "custom/power": { "format": "\udb81\udc25", "tooltip": false, "on-click": "~/.config/sway/bin/do menu system" },
   "sway/workspaces": {
     "format": "{name}",
+    "on-click-release": "swaymsg -q -t send_tick 'layout click'",
     "persistent-workspaces": { "1": [], "2": [], "3": [], "4": [], "5": [] }
   },
+  "custom/layout": { "exec": "exec tail -qn1 -F \"$XDG_RUNTIME_DIR/nodots-layout\" 2>/dev/null", "return-type": "json", "on-click": "swaymsg -q -t send_tick 'layout next'", "on-click-right": "~/.config/sway/bin/do layout" },
   "clock": { "format": "{:%A %H:%M}", "format-alt": "{:%d %B  W%V  %Y}", "tooltip-format": "<tt>{calendar}</tt>" },
   "tray": { "icon-size": 13, "spacing": 12 },
   "bluetooth": {

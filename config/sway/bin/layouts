@@ -1,0 +1,483 @@
+#!/usr/bin/python3
+"""Workspace layouts: tile (plain Sway), scroll (a strip of columns, like niri) and float (loose windows, like GNOME).
+
+Sway only knows tiling, so the other two are floating windows that this helper puts in place. It listens for
+  "nop layout <sway command>" shortcuts: passed on as they are, or given a new meaning on a scroll or float workspace
+  ticks from the bar and bin/do: layout next | tile | scroll | float | click | swipe left | swipe right | run <sway command>
+                             layout min | max | close | open | show <window id> [screen], from title bar buttons and the dock
+Windows it looks after carry a hidden mark, _nd_<id>. Everything else that floats (dialogs, popped-out windows) is left alone."""
+import json, os, re, select, signal, socket, struct, subprocess, sys, time
+C = os.path.expanduser('~/.config/sway'); STATE = (os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~/.local/state')) + '/sway'
+SAVE = STATE + '/layouts.json'; SOCK = os.environ['SWAYSOCK']; BAR = os.environ.get('XDG_RUNTIME_DIR', '/tmp') + '/nodots-layout'
+MODES = {'tile': ('Tiling', '\U000f056e'), 'scroll': ('Scrolling', '\U000f056c'), 'float': ('Floating', '\U000f05b2')}
+WIDTHS = [1 / 3, 1 / 2, 2 / 3, 1]; TIME = .11; SLACK = 24   # terminals round their size to whole letters, so allow a small difference
+
+class Ipc:
+    def __init__(self): self.s = socket.socket(socket.AF_UNIX); self.s.connect(SOCK); self.buf = b''
+    def send(self, kind, text=''): b = text.encode(); self.s.sendall(b'i3-ipc' + struct.pack('=II', len(b), kind) + b)
+    def full(self): return len(self.buf) >= 14 and len(self.buf) >= 14 + struct.unpack('=I', self.buf[6:10])[0]
+    def read(self):
+        while not self.full():
+            got = self.s.recv(1 << 18)
+            if not got: sys.exit(0)      # Sway is gone
+            self.buf += got
+        n, kind = struct.unpack('=II', self.buf[6:14]); body, self.buf = self.buf[14:14 + n], self.buf[14 + n:]
+        return kind & 0x7fffffff, json.loads(body)
+    def ask(self, kind, text=''): self.send(kind, text); return self.read()[1]
+ipc = Ipc()
+def sway(*cmds):
+    """Run commands in one go. Sway drops everything after one that fails (a window that just closed, say), so carry on behind it."""
+    cmds = [c for c in cmds if c]
+    while cmds:
+        done = len(ipc.ask(0, '; '.join(cmds)))
+        while cmds and done > 0: done -= cmds.pop(0).count(',') + 1
+
+def setting(pattern, default):
+    try: m = re.search(pattern, open(C + '/theme.conf', encoding='utf-8').read(), re.M); return m[1] if m else default
+    except OSError: return default
+GAP = int(setting(r'^gaps inner (\d+)', 0)); BORDER = setting(r'^default_border (\w+ \d+|\w+)', 'pixel 2')
+DWINDLE = setting(r'^exec_always \S+/do autotile (\w+)', 'on') == 'on'; ANIMATE = not os.path.exists(STATE + '/no-animations')
+
+try: saved = json.load(open(SAVE, encoding='utf-8'))
+except (OSError, ValueError): saved = {}
+modes = {k: v for k, v in saved.get('modes', {}).items() if v in ('scroll', 'float')}      # kept for the next login
+same = saved.get('sock') == SOCK                                                           # window numbers are only good until logout
+cols = saved.get('cols', {}) if same else {}         # workspace -> [{'w': [window ids], 'f': share of the width}]
+kept = {int(k): v for k, v in saved.get('kept', {}).items()} if same else {}               # window -> place on a float workspace
+view, cur, at, pos, old = {}, {}, {}, {}, {}         # strip offset, last used window, wanted box, place on screen now, box before a snap
+moving, began, here, arrived, written = {}, 0, None, 0, None
+sized, check, tries = {}, None, 0                    # when each window was last given a size, and when to see if it took it
+
+def save():
+    global written
+    text = json.dumps({'modes': modes, 'sock': SOCK, 'cols': cols, 'kept': kept})
+    if text == written: return
+    os.makedirs(STATE, exist_ok=True)
+    with open(SAVE + '.tmp', 'w', encoding='utf-8') as f: f.write(text)
+    os.replace(SAVE + '.tmp', SAVE); written = text
+def bar():
+    mode = modes.get(here, 'tile'); name, icon = MODES[mode]
+    with open(BAR, 'a', encoding='utf-8') as f: f.write(json.dumps({'text': icon, 'class': mode, 'tooltip': f'{name} windows. Click to change'}) + '\n')
+
+# ---- what is on the screen
+class Space: pass
+away = []
+def look():
+    """Every workspace, and the window that has the focus."""
+    global away
+    spaces, focus, outs = {}, None, {}
+    def leaves(n): return [n] if n.get('pid') else [x for c in n['nodes'] for x in leaves(c)]
+    for out in ipc.ask(4)['nodes']:
+        if out['name'] == '__i3': away = [n for w in out['nodes'] for n in w['floating_nodes'] if n.get('pid')]; continue      # minimised
+        outs[out['name']] = box(out)
+        for w in out['nodes']:
+            s = Space(); s.name = w['name']; s.box = box(w); s.out = out['name']; s.shown = out.get('current_workspace') == w['name']
+            s.tiled = [x for c in w['nodes'] for x in leaves(c)]; s.floats = [n for n in w['floating_nodes'] if n.get('pid')]
+            s.mine = [n for n in s.floats if mark(n) in n['marks'] and not n['sticky']]; spaces[s.name] = s
+            for n in s.tiled + s.floats:
+                if n['focused']: focus = n['id']
+    for s in spaces.values():
+        s.outs = outs
+        if modes.get(s.name) == 'float': s.box[3] -= DOCK
+    return spaces, focus
+def box(n):
+    r, d = n['rect'], n['deco_rect']['height'] if n['type'] == 'floating_con' else 0      # a title bar is counted apart
+    return [r['x'], r['y'] - d, r['width'], r['height'] + d]
+def mark(n, kind='nd'): return f'_{kind}_{n["id"]}'
+def meet(a, b): return max(0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])) * max(0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+def gap(s): return min(GAP, max(0, s.box[0] - s.outs[s.out][0]))      # 0 while the gaps are switched off
+
+# ---- put windows somewhere
+def safe(s, b):
+    """A window past the edge must not show up on the monitor next door: keep it above or below its own monitor instead."""
+    o = s.outs[s.out]; others = [r for k, r in s.outs.items() if k != s.out]
+    if not any(meet(b, r) for r in others) and (not others or nearest(s, b)): return b
+    for y in (o[1] + o[3] + 60, o[1] - b[3] - 60):
+        p = [o[0] + (o[2] - b[2]) // 2, y, b[2], b[3]]
+        if nearest(s, p) and not any(meet(p, r) for r in others): return p
+    return p
+def nearest(s, b):      # Sway gives a floating window to the monitor closest to its centre
+    x, y = b[0] + b[2] / 2, b[1] + b[3] / 2
+    def far(r): return max(r[0] - x, 0, x - r[0] - r[2]) ** 2 + max(r[1] - y, 0, y - r[1] - r[3]) ** 2
+    return min(s.outs, key=lambda k: far(s.outs[k])) == s.out
+def shared(s):
+    """Is there a monitor right against the left edge, and the right edge?"""
+    o = s.outs[s.out]; others = [r for k, r in s.outs.items() if k != s.out]
+    return [any(meet([x, o[1], 40, o[3]], r) for r in others) for x in (o[0] - 40, o[0] + o[2])]
+def glide(s, b, end):
+    """Where a window is drawn on its way. Next to another monitor it cannot slide in from outside, so it starts at the edge."""
+    if safe(s, end) != end: return safe(s, b)
+    left, right = shared(s); x = b[0]
+    if right: x = min(x, max(end[0], s.box[0] + s.box[2] - b[2]))
+    if left: x = max(x, min(end[0], s.box[0]))
+    return safe(s, [x, *b[1:]])
+def go(s, i, b):
+    # Sway would send a window to the workspace in view if its own were hidden by now, so let Sway check that in the same step.
+    pos[i] = b[:2]; return f'[con_id={i}{" workspace=__focused__" if s.name == here else ""}] move absolute position {b[0]} px {b[1]} px'
+def place(s, want, now, smooth=True):
+    """Move windows to their boxes. want: id -> box; now: id -> the box it has."""
+    global moving, began, check, tries
+    cmds = []; started = {}
+    for i, b in want.items():
+        a = now[i]; fresh = i not in at; grew = False
+        if fresh or at[i][2:] != b[2:] or abs(a[2] - b[2]) > SLACK or abs(a[3] - b[3]) > SLACK: cmds.append(f'[con_id={i}] resize set width {b[2]} px height {b[3]} px'); sized[i] = time.monotonic(); check = sized[i] + .15; tries = 0; grew = True
+        # Start from its place on the strip; on the screen it may be put away out of sight instead.
+        still = not fresh and (not meet(a, s.outs[s.out]) or i in pos and abs(pos[i][0] - a[0]) <= 2 and abs(pos[i][1] - a[1]) <= 2)
+        start = moving[i][2] if i in moving else at[i][:2] if still else a[:2]
+        at[i] = b
+        if start == b[:2] and not grew: moving.pop(i, None); pos[i] = b[:2]; continue
+        o = s.outs[s.out]
+        if start != b[:2] and smooth and ANIMATE and not fresh and (meet([*start, *a[2:]], o) or meet(b, o)): started[i] = [start, b, start, s]
+        else: moving.pop(i, None); cmds.append(go(s, i, safe(s, b)))
+    sway(*cmds)
+    # (a resize also shifts the window, so its place is always sent after one)
+    if started: moving.update(started); moving = {i: [m[2], *m[1:]] for i, m in moving.items()}; began = time.monotonic() - 1 / 60      # the first picture already moves
+def step():
+    x = min(1, (time.monotonic() - began) / TIME); e = 1 - (1 - x) ** 3; cmds = []
+    for i, m in moving.items():
+        m[2] = [round(p + (q - p) * e) for p, q in zip(m[0], m[1])]; b = glide(m[3], m[2] + m[1][2:], m[1])
+        if b[:2] != pos.get(i): cmds.append(go(m[3], i, b))
+    if x == 1: moving.clear()
+    sway(*cmds)
+
+def verify():
+    """A window that was busy drawing its old size can undo a new one, or shift. Ask again, a few times."""
+    global check, tries
+    n, check = tries + 1, None
+    for s in look()[0].values():
+        now = {w['id']: box(w) for w in s.mine if s.shown and not w['fullscreen_mode'] and w['id'] in at and time.monotonic() - sized.get(w['id'], 0) < 1}
+        wrong = {i: at[i] for i, b in now.items() if any(abs(p - q) > lim for p, q, lim in zip(b, safe(s, at[i]), (2, 2, SLACK, SLACK)))}
+        if wrong: place(s, wrong, now, False)
+    tries = n
+    if n > 3: check = None      # by now the user may be dragging it
+
+def dress(n, mode):
+    """Title bars with buttons, only on float workspaces."""
+    i, title = n['id'], mark(n, 'title')
+    if mode == 'float':
+        if title not in n['marks'] and not n['sticky']: return f'[con_id={i}] border normal {(re.findall(r"[0-9]+", BORDER) or [2])[0]}, mark --add {title}'
+    elif title in n['marks']: titled.pop(i, None); return f'[con_id={i}] border {BORDER}, title_format "%title", unmark {title}'
+    elif mode == 'scroll' and n['border'] == 'csd' and mark(n) in n['marks']: return f'[con_id={i}] border {BORDER}'      # shows which column has the focus
+
+# ---- title bar buttons and the dock; bin/float-ui shows the dock and catches the clicks
+BUTTONS = '\U000f05b0\U000f05af\U000f0156'; RESTORE = '\U000f05b2'; DOCK = 66      # height kept free for the dock
+FONT = setting(r'^font pango:(.+)$', 'monospace 10'); PAD = int(setting(r'^titlebar_padding (\d+)', 5))
+areas = {}
+titled, pen, ui, ui_born, told, live, due, drawn = {}, None, None, 0, None, False, None, 0
+def measure(markup):
+    global pen
+    if not pen:      # only loaded when a workspace floats
+        import cairo, gi
+        gi.require_version('Pango', '1.0'); gi.require_version('PangoCairo', '1.0')
+        from gi.repository import Pango, PangoCairo
+        pen = PangoCairo.create_layout(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 8, 8))); pen.set_font_description(Pango.FontDescription(FONT))
+    pen.set_markup(markup); return pen.get_pixel_size()[0]
+def caption(name, width, full):
+    """Title on the left, buttons on the right, as text for Sway to draw. Returns it with the middle of each button."""
+    room = width - 2 * PAD - 1; icons = BUTTONS.replace(BUTTONS[1], RESTORE) if full else BUTTONS
+    tail = f"<span letter_spacing='14000'>{icons}</span>"; free = room - measure(tail) - 24
+    def quote(s): return ''.join(c if c.isalnum() or c in ' -_.()/:' else f'&#{ord(c)};' for c in s if c.isprintable())      # nothing Sway could read as a command
+    lo, hi = 0, min(len(name), 300)
+    if measure(quote(name[:hi])) > free:
+        while lo < hi:
+            k = (lo + hi + 1) // 2
+            if measure(quote(name[:k].rstrip() + '…')) <= free: lo = k
+            else: hi = k - 1
+        name = name[:lo].rstrip() + '…' if lo else ''
+    gap_ = 0
+    for _ in range(4):
+        text = f"{quote(name)}<span letter_spacing='{gap_}'> </span>{tail}"; off = room - measure(text)
+        if not off: break
+        gap_ = max(0, gap_ + off * 1024)
+    marks = []; it = pen.get_iter()
+    while True:
+        ink = it.get_cluster_extents()[0]; marks.append(PAD + round((ink.x + ink.width / 2) / 1024))
+        if not it.next_cluster(): break
+    mids = marks[-3:]
+    return text, mids
+def refresh():
+    """Tell bin/float-ui what to show. Sway does not say when a window is dragged, so this also runs a few times a second.
+    Nor when the bar comes, goes or restarts, so scroll workspaces are checked for that once a second."""
+    global areas, ui, ui_born, told, live, due, drawn
+    spaces, focus = look(); zones, docks, cmds = [], [], []
+    for s in spaces.values():
+        if not s.shown or modes.get(s.name) != 'float': continue
+        o = s.outs[s.out]; docks.append({'name': s.out, 'box': o})
+        if any(n['fullscreen_mode'] for n in s.floats + s.tiled): continue
+        for k, n in enumerate(s.floats):
+            b = box(n); h = n['deco_rect']['height']
+            if not h or mark(n, 'title') not in n['marks']: continue
+            key = (n['name'] or '', b[2], b == at.get(n['id']) and n['id'] in old and b[2:] == s.box[2:] or n['id'] in old and abs(b[2] - s.box[2]) <= SLACK and abs(b[3] - s.box[3]) <= SLACK)
+            if titled.get(n['id'], [None])[0] != key:
+                text, mids = caption(*key); titled[n['id']] = key, mids; cmds.append((f'[con_id={n["id"]}] title_format "{text}"'))
+            mids = [b[0] + m for m in titled[n['id']][1]]; above = [box(x) for x in s.floats[k + 1:]]      # later ones are drawn on top
+            free = [not any(meet([m - 14, b[1], 28, h], x) for x in above) and mids[0] > b[0] for m in mids]
+            if any(free): zones.append({'id': n['id'], 'out': o, 'y': b[1], 'h': h, 'mid': mids, 'free': free})
+    now_free = {s.name: s.box for s in spaces.values() if s.shown and modes.get(s.name) == 'scroll'}
+    if any(areas.get(k, b) != b for k, b in now_free.items()): settle()
+    areas = now_free; sway(*cmds); live = bool(docks); apps = {}
+    if docks:
+        for n, gone in sorted([(n, False) for s in spaces.values() for n in s.floats + s.tiled] + [(n, True) for n in away], key=lambda x: x[0]['id']):
+            key = n.get('app_id') or (n.get('window_properties') or {}).get('class') or ''
+            if key == 'sway-console': continue
+            apps.setdefault(key, []).append({'id': n['id'], 'title': n['name'] or '', 'focus': n['id'] == focus, 'away': gone})
+    text = json.dumps({'zones': zones, 'docks': docks, 'apps': [{'key': k, 'wins': w} for k, w in apps.items()]}) + '\n'; now = drawn = time.monotonic()
+    if ui and ui.poll() is not None: ui = None; told = None
+    if live and not ui and now - ui_born > 2: ui = subprocess.Popen(['/usr/bin/python3', C + '/bin/float-ui'], stdin=subprocess.PIPE); ui_born = now; told = None
+    if ui and text != told:
+        try: ui.stdin.write(text.encode()); ui.stdin.flush(); told = text
+        except OSError: ui = None
+    due = now + (.25 if live else 1) if live or areas else None
+def button(what, i, out=''):
+    """A click on a title bar button or in the dock."""
+    spaces, focus = look(); s = next((s for s in spaces.values() if any(n['id'] == i for n in s.floats + s.tiled)), None); hidden = any(n['id'] == i for n in away)
+    if out and spaces.get(here) and spaces[here].out != out: sway(f'focus output {out}')
+    if what == 'open' and i == focus and s and s.shown and modes.get(s.name) == 'float': what = 'min'
+    if what == 'close': sway(f'[con_id={i}] kill')
+    elif what in ('open', 'show'): sway(f'[con_id={i}] scratchpad show, floating disable' if hidden else '', f'[con_id={i}] focus')      # settle() gives it its place again
+    elif s and what == 'min': minimise(s, i)
+    elif s and what == 'max': sway(f'[con_id={i}] focus'); loose(s, i, ['max'], 'do max', False)
+    settle()
+def minimise(s, i):
+    n = next((n for n in s.mine if n['id'] == i), None)
+    if n and modes.get(s.name) == 'float': kept[i] = box(n)
+    sway(f'[con_id={i}] move scratchpad')
+
+def strip(s, reveal, smooth):
+    """Place the columns of a scroll workspace. reveal: scroll until this window is in view."""
+    c = cols[s.name]; g = gap(s); x0, y0, w, h = s.box; x = 0; spots = []
+    for col in c: cw = max(80, round((w + g) * col['f'] - g)); spots.append((x, cw)); x += cw + g
+    total = x - g; v = view.get(s.name, 0)
+    for col, (x, cw) in zip(c, spots):
+        if reveal in col['w']: v = x if x < v or cw >= w else max(v, x + cw - w)
+    v = -((w - total) // 2) if total <= w else max(0, min(v, total - w))      # a short strip sits in the middle
+    left, right = shared(s)
+    if total > w and left != right:      # a column cut off by the other monitor would leave a hole, so line up with that edge
+        x, cw = next((p for col, p in zip(c, spots) if (reveal or cur.get(s.name)) in col['w']), (v, 0))
+        fits = [t for t in ([p for p, _ in spots] if left else [p + q - w for p, q in spots]) if 0 <= t <= total - w and t <= x and x + cw <= t + w]
+        if fits: v = min(fits, key=lambda t: abs(t - v))
+    view[s.name] = v
+    want = {}; nodes = {n['id']: n for n in s.mine}
+    for col, (x, cw) in zip(c, spots):
+        n = len(col['w']); each = (h + g) / n
+        for k, i in enumerate(col['w']):
+            top = round(k * each)
+            if not nodes[i]['fullscreen_mode']: want[i] = [x0 + x - v, y0 + top, cw, round((k + 1) * each) - g - top]
+    place(s, want, {i: box(n) for i, n in nodes.items()}, smooth)
+def spot(s, i, taken):
+    """Where a window goes on a float workspace: its earlier place, or the emptiest one near the middle."""
+    x, y, w, h = s.box
+    if i in kept:
+        a = kept[i]; bw, bh = min(a[2], w), min(a[3], h)
+        return [max(x, min(a[0], x + w - bw)), max(y, min(a[1], y + h - bh)), bw, bh]
+    bw, bh = (round(w * .55), round(h * .62)) if w > h else (round(w * .85), round(h * .45))
+    tries = [[x + round((w - bw) * a / 8), y + round((h - bh) * b / 6), bw, bh] for a in range(9) for b in range(7)]
+    return min(tries, key=lambda t: (sum(meet(t, o) for o in taken), (t[0] - x - (w - bw) / 2) ** 2 + (t[1] - y - (h - bh) / 2) ** 2))
+
+def settle(reveal=None, smooth=True):
+    """Make every workspace match its layout: take in new windows, let go of ones that left."""
+    spaces, focus = look(); cmds = []; taken = set()
+    for s in spaces.values():
+        mode = modes.get(s.name, 'tile')
+        for n in s.tiled:      # back from being minimised, or sent here
+            if mode == 'tile' and (mark(n) in n['marks'] or mark(n, 'title') in n['marks']): cmds += [dress(n, mode), f'[con_id={n["id"]}] unmark {mark(n)}']
+        for n in s.floats:
+            cmds.append(dress(n, mode))
+            if mark(n) in n['marks'] and (mode == 'tile' or n['sticky']): cmds.append(f'[con_id={n["id"]}] {"" if n["sticky"] else "floating disable, "}unmark {mark(n)}'); at.pop(n['id'], None)
+        if mode != 'tile' and s.shown:      # Sway can only place windows on a workspace that is in view
+            for n in s.tiled:
+                if not n['fullscreen_mode']: cmds.append(f'[con_id={n["id"]}] floating enable, mark --add {mark(n)}'); taken.add(n['id']); at.pop(n['id'], None)
+    if any(cmds):
+        sway(*cmds); spaces, focus = look()
+        extra = [dress(n, modes.get(s.name, 'tile')) for s in spaces.values() for n in s.floats if n['id'] in taken]
+        if any(extra): sway(*extra); spaces, focus = look()
+    alive = {n['id'] for s in spaces.values() for n in s.floats + s.tiled}
+    for d in (at, pos, moving, sized, titled): [d.pop(i) for i in list(d) if i not in alive]
+    for i, m in list(moving.items()):
+        if m[3].name not in spaces or not spaces[m[3].name].shown: del moving[i]
+    for s in spaces.values():
+        mode = modes.get(s.name)
+        if mode == 'scroll':
+            ids = [n['id'] for n in s.mine]; c = cols.setdefault(s.name, []); had = sum(len(x['w']) for x in c)
+            for col in c: col['w'] = [i for i in col['w'] if i in ids]
+            c[:] = [col for col in c if col['w']]; known = {i for col in c for i in col['w']}
+            if len(known) < had and focus in known: reveal = focus
+            for i in ids:
+                if i in known: continue
+                k = next((k + 1 for k, col in enumerate(c) if cur.get(s.name) in col['w']), len(c))
+                c.insert(k, {'w': [i], 'f': 1 if s.box[2] < max(s.box[3], 1000) else .5}); cur[s.name] = i; at.pop(i, None)
+                if focus in ids: reveal = focus
+            for n in s.mine:      # resized with the mouse
+                i, w = n['id'], n['rect']['width']
+                if i in at and abs(w - at[i][2]) > SLACK and not n['fullscreen_mode'] and s.shown and time.monotonic() - sized.get(i, 0) > 1:
+                    next(col for col in c if i in col['w'])['f'] = max(.1, min(1, (w + gap(s)) / (s.box[2] + gap(s))))
+            if focus in ids: cur[s.name] = focus
+            if s.shown and c: strip(s, reveal, smooth)
+        elif mode == 'float' and s.shown:
+            now = {n['id']: box(n) for n in s.mine}
+            boxes = {n['id']: box(n) for n in s.floats if n['id'] not in now or n['id'] in at}; want = {}
+            for i in now:
+                if i not in at: want[i] = boxes[i] = spot(s, i, list(boxes.values()))
+            place(s, want, now, False)
+    for name in list(cols):
+        if modes.get(name) != 'scroll': del cols[name]
+    save()
+
+def change(mode):
+    """Give the workspace in use another layout."""
+    was = modes.get(here, 'tile')
+    if mode == 'next': mode = {'tile': 'scroll', 'scroll': 'float', 'float': 'tile'}[was]
+    if mode not in MODES: return
+    if mode != was:
+        moving.clear(); spaces, focus = look(); s = spaces.get(here); order = []
+        if s:
+            boxes = {n['id']: box(n) for n in s.mine}
+            order = [i for col in cols.get(here, []) for i in col['w'] if i in boxes] if was == 'scroll' else sorted(boxes, key=lambda i: boxes[i])
+            if was == 'float': kept.update(boxes)
+            for i in boxes: at.pop(i, None); old.pop(i, None)
+            if was == 'tile': sway(*(f'[con_id={n["id"]}] unmark max, floating disable' for n in s.floats if 'max' in n['marks']))
+        cols.pop(here, None); view.pop(here, None); cur.pop(here, None)
+        if mode == 'tile':
+            modes.pop(here, None)
+            if order: tile(s, order, focus)
+        else:
+            modes[here] = mode
+            if mode == 'scroll' and was == 'float': cols[here] = [{'w': [i], 'f': .5} for i in order]
+        settle(focus, False); bar()
+    subprocess.Popen(['notify-send', '-a', 'sway', '-t', '1200', '-h', 'string:x-canonical-private-synchronous:layout', '-i',
+                      os.path.expanduser(f'~/.local/share/icons/TokyoNight-Sway/scalable/apps/tn-layout-{mode}.svg'), f'{MODES[mode][0]} windows', f'Workspace {here}'], stderr=subprocess.DEVNULL)
+def tile(s, order, focus):
+    """Back to tiles, each window splitting the longer side of the one before."""
+    nodes = {n['id']: n for n in s.mine}; w, h = s.box[2:]; last = None; cmds = []
+    for i in order:
+        if last:
+            cmds.append(f'[con_id={last}] focus')
+            if DWINDLE: cmds.append('splith' if w >= h else 'splitv'); w, h = (w / 2, h) if w >= h else (w, h / 2)
+        cmds += [dress(nodes[i], 'tile'), f'[con_id={i}] floating disable, unmark {mark(nodes[i])}']; last = i
+    sway(*cmds, f'[con_id={focus}] focus' if focus else '')
+
+# ---- shortcuts
+def command(text):
+    mode = modes.get(here); stack = text.startswith('stack '); text = text.removeprefix('stack ')
+    if text.startswith('strip ') and mode != 'scroll': return
+    if not mode: sway(text); return
+    spaces, focus = look(); s = spaces.get(here); word = text.split()
+    if s and focus: (scroll if mode == 'scroll' else loose)(s, focus, word, text, stack)
+    elif word[0] == 'focus': sway(text)
+def beside(s, d): o = s.outs[s.out]; return any((r[0] - o[0]) * d > 0 for r in s.outs.values())      # a monitor on that side
+def cycle(ids, i, back): sway(f'[con_id={ids[(ids.index(i) + (-1 if back else 1)) % len(ids)]}] focus')
+def scroll(s, i, word, text, stack):
+    c = cols.setdefault(here, []); k = next((k for k, col in enumerate(c) if i in col['w']), None); smooth = True
+    if text == 'move scratchpad': sway(text); return
+    if word[:2] == ['floating', 'toggle']:      # out of the strip, or back into it
+        n = next((n for n in s.floats if n['id'] == i), None)
+        if k is not None: sway(f'[con_id={i}] unmark {mark(n)}, resize set width 60 ppt height 70 ppt, move position center')
+        elif n: sway(f'[con_id={i}] sticky disable, mark --add {mark(n)}')
+        else: sway(text)
+        at.pop(i, None); moving.pop(i, None); return settle(cur.get(here) if k is not None else i)
+    if k is None:
+        if word[0] == 'focus' and c: sway(f'[con_id={cur[here] if any(cur.get(here) in col["w"] for col in c) else c[0]["w"][0]}] focus')
+        else: sway(text)
+        return
+    if word[0] == 'strip':      # wheel and swipe: always moves the strip, wherever the mouse has put the focus
+        o = [at[q['w'][0]] if q['w'][0] in at else s.box for q in c]; x0, x1 = s.box[0], s.box[0] + s.box[2]
+        out = [q for q, b in enumerate(o) if (b[0] < x0 - 2 if word[1] == 'left' else b[0] + b[2] > x1 + 2)]
+        q = (out[-1] if word[1] == 'left' else out[0]) if out else 0 if word[1] == 'left' else len(c) - 1
+        sway(f'[con_id={c[q]["w"][0]}] focus'); return settle(c[q]['w'][0])
+    col = c[k]; j = col['w'].index(i); way = word[1] if len(word) > 1 else ''; d = {'left': -1, 'up': -1, 'right': 1, 'down': 1}.get(way)
+    if word[0] == 'focus':
+        if way in ('next', 'prev'): cycle([x for q in c for x in q['w']], i, way == 'prev')
+        elif way in ('up', 'down'):
+            if 0 <= j + d < len(col['w']): sway(f'[con_id={col["w"][j + d]}] focus')
+        elif 0 <= k + d < len(c): q = c[k + d]['w']; sway(f'[con_id={q[min(j, len(q) - 1)]}] focus')
+        elif beside(s, d): sway(f'focus output {way}'); return
+        i = None      # the new one comes into view below
+    elif word[0] == 'move':
+        if way in ('up', 'down'):
+            if 0 <= j + d < len(col['w']): col['w'][j], col['w'][j + d] = col['w'][j + d], i
+        elif stack and len(col['w']) > 1: col['w'].remove(i); c.insert(k + (d > 0), {'w': [i], 'f': col['f']})
+        elif 0 <= k + d < len(c):
+            if stack: c[k + d]['w'].append(i); del c[k]
+            else: c[k], c[k + d] = c[k + d], col
+        elif not stack and beside(s, d): sway(f'move container to output {way}', f'[con_id={i}] focus'); return
+    elif word[0] == 'resize':
+        if word[2] != 'width': return
+        g = gap(s); col['f'] = max(.1, min(1, col['f'] + (1 if way == 'grow' else -1) * int(word[3]) / (s.box[2] + g))); smooth = False
+    elif word[0] == 'layout': col['f'] = next((f for f in WIDTHS if f > col['f'] + .01), WIDTHS[0])
+    elif text.endswith('do max'): 
+        if col['f'] < 1: col['was'], col['f'] = col['f'], 1
+        else: col['f'] = col.pop('was', .5)
+    else: sway(text); return
+    settle(i or look()[1], smooth)
+def loose(s, i, word, text, stack):
+    n = next((n for n in s.floats if n['id'] == i), None)
+    if word[0] == 'focus' and word[1] in ('next', 'prev'): cycle(sorted(x['id'] for x in s.floats), i, word[1] == 'prev'); return
+    if word[0] in ('layout', 'floating'): return      # nothing here to tile
+    if text == 'move scratchpad': minimise(s, i); return
+    full = text.endswith('do max')
+    if not n or n['fullscreen_mode'] or not (full or word[0] == 'move'): sway(text); return
+    x, y, w, h = s.box; half = (w - gap(s)) // 2; now = box(n); way = 'up' if full else word[1]
+    snapped = i in old and (i in moving or time.monotonic() - sized.get(i, 0) < 1 or all(abs(a - b) <= SLACK for a, b in zip(now, at.get(i, now))))
+    b = {'left': [x, y, half, h], 'right': [x + w - half, y, half, h], 'up': [x, y, w, h]}.get(way)
+    if way == 'down' or full and snapped and at.get(i) == b:
+        if not snapped: return
+        b = old.pop(i)
+    elif not snapped: old[i] = now
+    at.setdefault(i, now); place(s, {i: b}, {i: now})
+
+def window(e):
+    n = e['container']; i = n['id']; kind = e['change']
+    if kind == 'focus':
+        for name, c in cols.items():
+            if any(i in col['w'] for col in c):
+                cur[name] = i
+                # The mouse can only reach a column that is at least partly in view; do not scroll away under it.
+                b = at.get(i); return name if b and (b[0] + b[2] <= edge(name)[0] or b[0] >= edge(name)[1]) else None
+        return
+    if kind in ('new', 'close', 'floating', 'move', 'fullscreen_mode'): return True
+def edge(name): r = outs_of.get(name) or [0, 0, 1 << 30, 0]; return r[0], r[0] + r[2]
+outs_of = {}
+
+def stop(*_): sys.exit(0)
+for sig in (signal.SIGTERM, signal.SIGINT): signal.signal(sig, stop)
+signal.signal(signal.SIGCHLD, signal.SIG_IGN)      # no zombies from notify-send
+events = Ipc(); events.ask(2, '["window","workspace","binding","tick","output"]')
+for w in ipc.ask(1):
+    outs_of[w['name']] = [w['rect'][k] for k in ('x', 'y', 'width', 'height')]
+    if w['focused']: here = w['name']
+open(BAR, 'w').close(); bar(); settle(smooth=False)
+while True:
+    now = time.monotonic(); wait = 1 / 60 if moving else max(0, min(check or 1e18, due or 1e18) - now) if check or due else None
+    if not events.full() and not select.select([events.s], [], [], wait)[0]:
+        if moving: step()
+        elif check and time.monotonic() >= check: verify()
+        elif due: refresh()
+        continue
+    dirty, reveal, sure = False, None, False
+    while True:
+        kind, e = events.read()
+        if kind == 0:
+            if e['change'] == 'focus':
+                here = e['current']['name']; arrived = time.monotonic(); r = e['current']['rect']; outs_of[here] = [r[k] for k in ('x', 'y', 'width', 'height')]; bar()
+            dirty = dirty or e['change'] in ('focus', 'move', 'rename', 'reload')
+        elif kind == 1: dirty = True
+        elif kind == 3:
+            r = window(e); dirty = dirty or bool(r); sure = sure or r is True
+            if isinstance(r, str): reveal = e['container']['id']
+        elif kind == 5:
+            text = e['binding']['command']
+            if text.startswith('nop layout '): command(text[11:])
+            elif text.startswith('gaps '): dirty = True
+        elif kind == 7 and e['payload'].startswith('layout '):
+            what = e['payload'][7:]
+            if what == 'click': what = '' if time.monotonic() - arrived < .6 else 'next'      # that click switched to the workspace
+            if what.startswith(('min ', 'max ', 'close ', 'open ', 'show ')): w = what.split(); button(w[0], int(w[1]), *w[2:3]); what = ''
+            if what.startswith('run '): command(what[4:])
+            elif what.startswith('swipe '):
+                if modes.get(here) == 'scroll': command('strip ' + what[6:])
+                else: sway('workspace ' + ('next' if what[6:] == 'right' else 'prev') + '_on_output')
+            elif what: change(what)
+        if not events.full() and not select.select([events.s], [], [], 0)[0]: break
+    if dirty and (modes or sure): settle(reveal)
+    if moving: step()
+    if live or modes: due = max(time.monotonic(), drawn + .04)

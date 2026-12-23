@@ -18,7 +18,7 @@ one() { local d=$1 n=sway-test-$1
     run) podman restart -t 0 "$n" >/dev/null; rm -rf "${OUT:?}/$d"   # nothing left over from an earlier run
         # a system message bus, which waybar needs; and no file capability, which a container may refuse to grant
         podman exec "$n" sh -c 'command -v setcap >/dev/null && setcap -r "$(command -v sway)" 2>/dev/null; rm -rf /run/user/1000 /tmp/shots /run/dbus/pid; mkdir -p /run/dbus; dbus-daemon --system --fork; mkdir -p /run/user/1000 && chown tester /run/user/1000 && chmod 700 /run/user/1000'
-        podman exec -u tester -e HOME=/home/tester -e USER=tester -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/tester "$n" timeout 55 bash /repo/tests/session.sh; r=$?
+        podman exec -u tester -e HOME=/home/tester -e USER=tester -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/tester "$n" timeout 90 bash /repo/tests/session.sh; r=$?
         podman cp "$n:/tmp/shots" "$OUT/$d" >/dev/null 2>&1; return $r ;;
     clean) podman rm -f "$n" ;;
     *) sed -n 2,3p "$0"; return 2 ;; esac; }
