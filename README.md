@@ -8,13 +8,144 @@ It is a see-through Tokyo Night setup for [Sway](https://swaywm.org) with Omarch
 
 ![Desktop](docs/desktop.jpg)
 
-| | |
-|---|---|
-| ![App drawer](docs/app-drawer.jpg) | ![Main menu](docs/menu-main.jpg) |
-| ![Scrolling workspace](docs/layout-scrolling.jpg) | ![Floating workspace with a dock](docs/layout-floating.jpg) |
-| ![Wi-Fi panel](docs/panel-wifi.jpg) | ![Volume panel](docs/panel-volume.jpg) |
+- **[Three layouts](#layouts):** tiling, scrolling like niri, or floating like GNOME, chosen per workspace
+- **[Window buttons and a dock](#window-buttons-and-dock)** on floating workspaces
+- **[Menus](#menus)** that find any app, task or shortcut as you type
+- **[Panels](#panels)** for Wi-Fi, Bluetooth, volume and notifications
+- **[Theme builder](#themes)** with seven themes, or your own colours
+- **[Capture tools](#capture-tools):** screenshots, recording, colour picker, copy text from the screen
+- **[Everyday extras](#everyday-extras):** drop-down terminal, clipboard history, reminders, AI agents and more
+- **[CPU mode](#cpu-mode-and-speed)** for broken graphics cards
 
-**[See every feature with pictures](docs/README.md)**
+**[Install](#install)** · **[Shortcuts](#main-shortcuts)** · **[All pictures](docs/README.md)**
+
+## Features
+
+### Layouts
+
+Each workspace can arrange its windows in its own way. **Click the number of the workspace you are on**, or press Super+Shift+L, to go to the next layout. The icon beside the numbers shows which one is active; right-click it for a list. Each number keeps its layout, also after you log out.
+
+**Tiling:** windows share the screen, and new ones split the longer side. This is the picture at the top.
+
+**Scrolling:** full-height columns on a strip that runs past the edge of the screen. Opening a window never makes the others smaller.
+
+![Scrolling workspace](docs/layout-scrolling.jpg)
+
+**Floating:** loose windows that you drag by their title bar.
+
+![Floating workspace with a dock](docs/layout-floating.jpg)
+
+What the shortcuts do in each layout:
+
+| | Tiling | Scrolling, like niri | Floating, like GNOME |
+|---|---|---|---|
+| Windows | share the screen | full-height columns on a strip that runs past the screen | loose, with title bars to drag |
+| Super+Left / Right | focus | focus, and scroll there | focus |
+| Super+Shift+Left / Right | move | move the column | snap to that half |
+| Super+Shift+Up / Down | move | move inside a stack | fill the screen / put back |
+| Super+Alt+Left / Right | move into group | stack on the next column, or leave the stack | snap to that half |
+| Super+L | split or tabs | column width: ⅓, ½, ⅔, full | |
+| Super+T | float | take out of the strip, or put back | |
+| Super+Alt+F | full width | full width | fill the screen |
+
+On a scrolling workspace, Super+Shift+wheel and a three-finger swipe sideways also move along the strip; swipe up or down to change workspace. Sway has no such layouts itself: `bin/layouts` places floating windows for it, so no other compositor is needed.
+
+### Window buttons and dock
+
+On a floating workspace every window has **minimise, maximise and close** buttons in its title bar, and a **dock** at the bottom shows every running app. That includes apps on other workspaces and minimised ones, which are faded.
+
+![Dock](docs/dock.jpg)
+
+- **Click** an app to go to it. Click it again to minimise it, or to reach its next window.
+- **Middle-click** opens another window; **right-click** lists its windows and can close them.
+- The last button opens all installed apps.
+
+### Menus
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/menu-main.jpg" alt="Main menu"><br><b>Main menu</b> · Super+Space<br>Type to find any app or task.</td>
+<td width="50%" valign="top"><img src="docs/app-drawer.jpg" alt="App drawer"><br><b>App drawer</b> · Super+Alt+Space<br>Every app, sorted into groups.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/menu-keybindings.jpg" alt="Shortcuts"><br><b>Shortcuts</b> · Super+K<br>Search every shortcut, so there is nothing to memorise.</td>
+<td width="50%" valign="top"><img src="docs/menu-toggle.jpg" alt="Toggles"><br><b>Toggles</b> · Super+Ctrl+O<br>Night light, idle lock, animations, Bluetooth and more.</td>
+</tr>
+</table>
+
+### Panels
+
+Click an icon in the bar, or use the shortcut.
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/panel-wifi.jpg" alt="Wi-Fi"><br><b>Wi-Fi</b> · Super+Ctrl+N<br>Join, disconnect and forget networks.</td>
+<td width="50%" valign="top"><img src="docs/panel-bluetooth.jpg" alt="Bluetooth"><br><b>Bluetooth</b> · Super+Ctrl+B<br>Pair and connect devices.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/panel-volume.jpg" alt="Volume"><br><b>Volume</b> · Super+Ctrl+A<br>Outputs, microphone, and the volume of every app.</td>
+<td width="50%" valign="top"><img src="docs/panel-notifications.jpg" alt="Notifications"><br><b>Notifications</b> · Super+Ctrl+comma<br>What you missed. Right-click the bell to silence them.</td>
+</tr>
+</table>
+
+### Themes
+
+Open **Super+Space → Appearance → Theme builder**. Changes show on the desktop straight away, and closing the window without **Keep** puts everything back.
+
+![Theme builder](docs/theme-builder.jpg)
+
+- **Themes:** Tokyo Night, Catppuccin Mocha, Gruvbox, Nord, Rosé Pine, Dracula and Everforest, or save your own.
+- **Colours:** 14 colours, with a warning when text would be hard to read. Icons and the built-in wallpapers follow along.
+- **Style:** font, text sizes, rounded corners, and how solid the bar, menus, terminal and apps are.
+- **Windows:** gaps, borders, title bars, layout, focus, animations and which apps float.
+
+In a terminal: `theme list`, `theme apply nord`, `theme undo`, `theme reset`.
+
+<details>
+<summary>Which apps follow the theme, Neovim setup and sharing themes</summary>
+
+Files (Nautilus) and its folder icons follow along too. So do yazi, btop, bat, eza, lazygit, tmux and delta if you use their Tokyo Night themes. For Neovim with [tokyonight.nvim](https://github.com/folke/tokyonight.nvim), add this to the plugin's settings; open windows then change at once:
+
+```lua
+config = function(_, opts)
+  require("tokyonight").setup(opts)
+  pcall(dofile, vim.fn.expand("~/.config/sway/nvim.lua"))
+end,
+```
+
+Your themes are small files in `~/.config/nodots/themes` that you can share. Lines you edit by hand in the settings files are kept when the theme changes, unless the builder controls that same setting. Open GTK apps, yazi, btop and lazygit show new colours after a restart. Rounded corners are for the bar, menus and panels; Sway cannot round app windows.
+
+</details>
+
+### Capture tools
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshot-tool.jpg" alt="Screenshot"><br><b>Screenshot</b> · Print<br>Select an area; it is saved and copied in one go. Shift+Print takes the whole screen.</td>
+<td width="50%" valign="top"><img src="docs/screen-recording.jpg" alt="Screen recording"><br><b>Screen recording</b> · Alt+Print<br>Select an area to record. Press it again to stop.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/copy-text-from-screen.jpg" alt="Copy text from the screen"><br><b>Copy text from the screen</b> · Super+Ctrl+Print<br>Reads the text in any picture or window.</td>
+<td width="50%" valign="top"><img src="docs/color-picker.jpg" alt="Colour picker"><br><b>Colour picker</b> · Super+Print<br>Click anywhere to copy the colour code.</td>
+</tr>
+</table>
+
+### Everyday extras
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/drop-down-terminal.jpg" alt="Drop-down terminal"><br><b>Drop-down terminal</b> · Super+`<br>Appears over everything and hides again.</td>
+<td width="50%" valign="top"><img src="docs/clipboard.jpg" alt="Clipboard history"><br><b>Clipboard history</b> · Super+Ctrl+V<br>Text and pictures you copied earlier.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/menu-agents.jpg" alt="AI agents"><br><b>AI agents</b> · Super+Alt+A<br>Start an AI coding tool (Claude Code, Codex, Gemini or OpenCode) in a project, with one of 14 ready-made roles.</td>
+<td width="50%" valign="top"><img src="docs/reminder.jpg" alt="Reminders"><br><b>Reminders</b> · Super+Ctrl+R<br>Get a message in so many minutes.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/scale.jpg" alt="Display scale"><br><b>Display scale</b> · Super+Ctrl+D<br>Make everything larger or smaller.</td>
+<td width="50%" valign="top"><img src="docs/lock-screen.jpg" alt="Lock screen"><br><b>Lock screen</b> · Super+Ctrl+L<br>A soft, darker copy of your wallpaper. Also locks after five minutes away.</td>
+</tr>
+</table>
 
 ## Install
 
@@ -60,49 +191,6 @@ The tests install everything in a container and start Sway on a virtual screen. 
 | Super+Ctrl+Shift+Space | Choose a theme |
 | Print | Screenshot |
 | Super+Escape | Lock, log out, shut down |
-
-## Layouts
-
-Each workspace can arrange its windows in its own way. **Click the number of the workspace you are on** to go to the next layout; the icon beside the numbers shows which one is active (right-click it for a list). Each number keeps its layout, also after you log out.
-
-| | Tiling | Scrolling, like niri | Floating, like GNOME |
-|---|---|---|---|
-| Windows | share the screen | full-height columns on a strip that runs past the screen | loose, with title bars to drag |
-| Super+Left / Right | focus | focus, and scroll there | focus |
-| Super+Shift+Left / Right | move | move the column | snap to that half |
-| Super+Shift+Up / Down | move | move inside a stack | fill the screen / put back |
-| Super+Alt+Left / Right | move into group | stack on the next column, or leave the stack | snap to that half |
-| Super+L | split or tabs | column width: ⅓, ½, ⅔, full | |
-| Super+T | float | take out of the strip, or put back | |
-| Super+Alt+F | full width | full width | fill the screen |
-
-Windows on a floating workspace have **minimise, maximise and close** buttons in their title bar, and a **dock** at the bottom shows every running app, also from other workspaces and minimised ones. Click an app to go to it, again to minimise it (or to reach its next window); middle-click opens another window, right-click lists its windows. The last button opens all installed apps.
-
-![Dock](docs/dock.jpg)
-
-On a scrolling workspace, Super+Shift+wheel and a three-finger swipe sideways also move along the strip; swipe up or down to change workspace. Sway has no such layouts itself: `bin/layouts` places floating windows for it, so no other compositor is needed.
-
-## Themes
-
-Open **Super+Space → Appearance → Theme builder**. Changes show on the desktop straight away, and closing the window without **Keep** puts everything back.
-
-![Theme builder](docs/theme-builder.jpg)
-
-- **Themes:** Tokyo Night, Catppuccin Mocha, Gruvbox, Nord, Rosé Pine, Dracula and Everforest, or save your own.
-- **Colours:** 14 colours, with a warning when text would be hard to read. Icons and the built-in wallpapers follow along.
-- **Style:** font, text sizes, rounded corners, and how solid the bar, menus, terminal and apps are.
-- **Windows:** gaps, borders, title bars, layout, focus, animations and which apps float.
-
-Files (Nautilus) and its folder icons follow along too. So do yazi, btop, bat, eza, lazygit, tmux and delta if you use their Tokyo Night themes. For Neovim with [tokyonight.nvim](https://github.com/folke/tokyonight.nvim), add this to the plugin's settings; open windows then change at once:
-
-```lua
-config = function(_, opts)
-  require("tokyonight").setup(opts)
-  pcall(dofile, vim.fn.expand("~/.config/sway/nvim.lua"))
-end,
-```
-
-In a terminal: `theme list`, `theme apply nord`, `theme undo`, `theme reset`. Your themes are small files in `~/.config/nodots/themes` that you can share. Lines you edit by hand in the settings files are kept when the theme changes, unless the builder controls that same setting. Open GTK apps, yazi, btop and lazygit show new colours after a restart. Rounded corners are for the bar, menus and panels; Sway cannot round app windows.
 
 ## Make it yours
 
